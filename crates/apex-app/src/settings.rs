@@ -366,6 +366,17 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
         });
         return Some(apex_fs::temp_dir().join(format!("apexdesk-test-{}", apex_fs::process_id())));
     }
+    // [OHOS PORT BEGIN] the sandbox sets neither HOME nor XDG_CONFIG_HOME, so
+    // the settings used to land nowhere and every restart forgot them. The
+    // application's own files directory is the one place that survives.
+    #[cfg(target_env = "ohos")]
+    {
+        match openharmony_ability::application_files_dir() {
+            Ok(dir) => return Some(PathBuf::from(dir).join("apexdesk")),
+            Err(e) => log::error!("[apex-ohos] the files directory is unavailable: {e}"),
+        }
+    }
+    // [OHOS PORT END]
     // The browser version keeps them in the page's storage (`web`).
     #[cfg(target_arch = "wasm32")]
     return Some(PathBuf::from(crate::web::CONFIG));
