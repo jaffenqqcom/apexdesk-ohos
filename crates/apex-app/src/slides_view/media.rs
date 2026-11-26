@@ -91,6 +91,50 @@ fn plain_png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// A media file read and probed off the frame: a large video takes long
+/// enough that doing it while painting freezes the window.
+struct Prepared {
+    name: String,
+    /// Why the bytes could not be read.
+    read_error: Option<String>,
+    /// The name says no media type this program knows.
+    bad_file: bool,
+    mime: String,
+    data: Arc<[u8]>,
+    video: bool,
+    poster: Option<(Vec<u8>, usize, usize)>,
+    /// The system has no codec for it: it goes in with a plain poster.
+    no_codec: bool,
+}
+
+/// Files read in the background, waiting for the next frame to put them in.
+static PREPARED: std::sync::Mutex<Vec<Prepared>> = std::sync::Mutex::new(Vec::new());
+
+/// Reads and probes a media file; runs off the frame (see Prepared).
+fn prepare_media(name: &str, data: Vec<u8>) -> Prepared {
+    let data: Arc<[u8]> = Arc::from(data);
+    let Some((mime, mut video)) = media::mime_of(name) else {
+        return Prepared { name: name.to_string(), read_error: None, bad_file: true, mime: String::new(), data, video: false, poster: None, no_codec: false };
+    };
+    let src = decode::Source::Bytes(data.clone());
+    let mut poster = None;
+    let mut no_codec = false;
+    if decode::available() {
+        match decode::probe(&src) {
+            Ok(info) => {
+                video = info.size.is_some();
+                if video {
+                    poster = media::player::poster_png(&src, 0.0);
+                }
+            }
+            Err(e) => {
+                crate::diag::warning(&format!("{name}: {e}"));
+                no_codec = true;
+            }
+        }
+    }
+    Prepared { name: name.to_string(), read_error: None, bad_file: false, mime: mime.to_string(), data, video, poster, no_codec }
+}
 impl SlidesView {
     /// Insert > Video or Audio: asks for a file and puts it on the slide.
     pub fn pick_media(&mut self, video: bool) {
@@ -99,17 +143,44 @@ impl SlidesView {
     }
 
     /// Puts the video or sound file `path` on the slide (a notice if not).
+    /// The read and the poster decode happen on a thread: a large video
+    /// takes long enough to freeze the window when done while painting.
     pub fn insert_media_file(&mut self, path: &std::path::Path) {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        match apex_fs::read(path) {
-            Ok(data) => {
-                if let Err(e) = self.insert_media(data, &name)
-                    && !e.is_empty()
-                {
-                    self.notices.push(Notice::error(e));
-                }
+        let path = path.to_path_buf();
+        let spawned = apex_fs::thread::Builder::new().name("media insert".into()).spawn(move || {
+            let started = web_time::Instant::now();
+            let prepared = match apex_fs::read(&path) {
+                Ok(data) => prepare_media(&name, data),
+                Err(e) => Prepared { name: name.clone(), read_error: Some(e.to_string()), bad_file: false, mime: String::new(), data: Arc::from(Vec::new()), video: false, poster: None, no_codec: false },
+            };
+            log::info!("[apex-ohos] media prepared in {:?}: {name}", started.elapsed());
+            match PREPARED.lock() {
+                Ok(mut q) => q.push(prepared),
+                Err(e) => log::error!("[apex-ohos] the prepared media queue is poisoned: {e}"),
             }
-            Err(e) => self.notices.push(Notice::error(e.to_string())),
+        });
+        if let Err(e) = spawned {
+            log::error!("[apex-ohos] the media thread could not start: {e}");
+            self.notices.push(Notice::error(e.to_string()));
+        }
+    }
+
+    /// Puts the media files read since the last frame on the slide.
+    pub(super) fn take_prepared_media(&mut self) {
+        let items = match PREPARED.lock() {
+            Ok(mut q) => std::mem::take(&mut *q),
+            Err(e) => {
+                log::error!("[apex-ohos] the prepared media queue is poisoned: {e}");
+                return;
+            }
+        };
+        for p in items {
+            if let Err(e) = self.place_media(p)
+                && !e.is_empty()
+            {
+                self.notices.push(Notice::error(e));
+            }
         }
     }
 
@@ -117,34 +188,28 @@ impl SlidesView {
     /// presentation, with a poster picture: the video's first, or a plain
     /// one. Its id.
     pub fn insert_media(&mut self, data: Vec<u8>, name: &str) -> Result<u32, String> {
+        let p = prepare_media(name, data);
+        self.place_media(p)
+    }
+
+    /// Puts a prepared file on the slide (a notice for a missing codec).
+    fn place_media(&mut self, p: Prepared) -> Result<u32, String> {
         if self.read_only || self.mode == super::Mode::Master {
             return Err(String::new());
         }
-        let bad = || trf("slides.media.bad_file", &[("file", &name)]);
-        let (mime, video) = media::mime_of(name).ok_or_else(bad)?;
-        let data: Arc<[u8]> = Arc::from(data);
-        let src = decode::Source::Bytes(data.clone());
-        let mut poster = None;
-        let mut video = video;
-        if decode::available() {
-            match decode::probe(&src) {
-                Ok(info) => {
-                    video = info.size.is_some();
-                    if video {
-                        poster = media::player::poster_png(&src, 0.0);
-                    }
-                }
-                // A format the system can't decode (a codec missing): it
-                // goes in all the same, with a plain poster.
-                Err(e) => {
-                    crate::diag::warning(&format!("{name}: {e}"));
-                    self.notices.push(Notice::info(trf("slides.media.no_codec", &[("file", &name)])));
-                }
-            }
-        } else {
+        if let Some(e) = p.read_error {
+            return Err(e);
+        }
+        if p.bad_file {
+            return Err(trf("slides.media.bad_file", &[("file", &p.name)]));
+        }
+        if p.no_codec {
+            self.notices.push(Notice::info(trf("slides.media.no_codec", &[("file", &p.name)])));
+        } else if !decode::available() {
             self.warn_no_media();
         }
-        let (png, w, h) = match poster {
+        let video = p.video;
+        let (png, w, h) = match p.poster {
             Some((png, w, h)) => (png, w as f32 * 0.75, h as f32 * 0.75),
             None if video => (plain_png(16, 9, [0x20, 0x20, 0x20]), 480.0, 270.0),
             None => (plain_png(8, 8, [0xE8, 0xE8, 0xE8]), 48.0, 48.0),
@@ -157,7 +222,7 @@ impl SlidesView {
             frame.y = self.pres.height - frame.h - 24.0;
         }
         let image = apex_doc::Image::new(Arc::from(png), frame.w, frame.h);
-        let m = Media::embedded(data, &if video { mime.to_string() } else { mime.replace("video/", "audio/") }, video);
+        let m = Media::embedded(p.data, &if video { p.mime.clone() } else { p.mime.replace("video/", "audio/") }, video);
         let stem = if video { "Video" } else { "Audio" };
         let mut o = Object::new(0, format!("{stem} 0"), ObjKind::Picture(Box::new(Picture { image, media: Some(m) })));
         o.sp.frame = Some(frame);
