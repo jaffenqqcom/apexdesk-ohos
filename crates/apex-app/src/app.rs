@@ -598,6 +598,12 @@ impl App {
     }
 
     pub fn open_path(&mut self, path: &Path) {
+        // [OHOS PORT BEGIN] a folder grant recorded by an earlier session has to
+        // be activated again before its files open by path. Delete this line to
+        // restore the stock behaviour.
+        #[cfg(target_env = "ohos")]
+        crate::ohos::authorize_for(path);
+        // [OHOS PORT END]
         self.open_path_with(path, None);
     }
 
