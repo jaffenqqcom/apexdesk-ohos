@@ -19,6 +19,10 @@
 - 窗口是一个 `XComponent`。ability 层把它背后的 `OHNativeWindow` 交给 Rust，
   EGL 以它为原生窗口建 `eglCreateWindowSurface`，GLES 3 上下文交给
   `egui_glow::Painter`（`ShaderVersion::Es300`）。
+- **EGL 上下文由宿主自建，是有意为之**：ability 层只交 surface 句柄与 XComponent
+  事件，不封装 EGL——上下文与宿主的渲染栈绑死（这里是 `egui_glow`，hicodeer 是
+  wgpu），放进能力层会把两套渲染栈强行统一。与能力层的日志、音频输出不同，那两项
+  与画法无关。
 - 每帧：`egui::Context::run_ui`（调用 `App::logic` 与 `App::ui`）→ 三角化 →
   `paint_and_update_textures` → `eglSwapBuffers`。
 - 重绘由 XComponent 的 vsync 回调驱动：egui 要求重绘时，下一帧回调里画一帧。
@@ -47,6 +51,60 @@
   `openharmony_ability::set_global_app(app)`：插件回调通过线程局部的全局 app
   取桥接会话，未发布时每个字符都会以
   `global OpenHarmonyApp unavailable; dropping IME input` 被丢弃。
+- **输入法事件协议**：输入法的 `insertText` 必须转成 `Event::Ime(Commit)`，
+  `setPreviewText` 转成 `Event::Ime(Preedit)`，`finishTextPreview` 发一个空
+  `Preedit` 清掉标记文本。若把 `insertText` 当成普通 `Event::Text`，中文
+  永远上不了屏，只剩裸字母——ApexDesk 的文档、演示、文本框编辑器都按
+  `Event::Ime` 处理中文。
+- **自绘编辑器要上报 IME 位置**：后端只在本帧出现 `platform_output.ime` 时
+  才拉起输入法（桌面 `egui-winit` 的 `allow_ime = ime.is_some()` 同理）。
+  `doc_view.rs`、`vtext.rs`、`shape_text.rs` 都写了 `o.ime = Some(IMEOutput)`，
+  演示文稿过去漏了，所以只有它打不了中文；补在 `slides_view/typing.rs` 的
+  `paint_caret` 里，用光标的屏幕矩形。
+- **焦点抖动宽限**：自绘编辑器会间歇性报「失去文本焦点」，后端因此每帧
+  attach/detach 软键盘，候选窗被反复冲掉。`vendor/eframe/src/ohos/mod.rs` 的
+  `IME_GRACE` 让键盘在焦点闪断后保持 1.5 秒，超时才收起。
+- **软键盘活跃期间不要用键码合成文本**：输入法接管按键时字符经 `insertText`
+  到达；若同一条 `KeyEvent` 又被 `text_of` 转成 `Event::Text`，拼音的第一个
+  字母会先插进文档或单元格，随后中文再提交一次。用 `ImeStatusEvent` 的
+  `Show`/`Hide` 维护 `IME_ACTIVE`，活跃期间只发 `Key`、不发文本来字符，
+  与 `egui-winit` 在 IME 激活后的做法一致。
+- **窗口失去焦点会丢掉输入会话，且没有任何通知**：切走再回来，系统会话已断而
+  `ime_shown` 仍是 true，后端于是再也不请求 attach，键盘再也弹不出来。
+  `LostFocus` 复位键盘状态、`GainedFocus` 重新绑定；失焦期间不请求 attach
+  （那时系统虽回 `accepted=true` 却不显示键盘，会把状态又带偏），用
+  `window_focused` 门禁；attach 回 `accepted=false` 也算没绑上，按 500ms 节流重试。
+- **attach 之后必须重发一次光标框**：请求键盘与发送光标框在同一帧，而 attach 是
+  异步的，先发的那次 `update_cursor` 会被拒；此后 `ime_rect` 已缓存、只有光标
+  移动才重发，首次弹出时候选窗就停在默认位置。attach 成功后置
+  `ime_reposition`，下一帧清空缓存重发一次。
+- **没有光标上报时不要用表面原点代替**：单元格选中时并不产生
+  `platform_output.ime`，早先的兜底会在 `(0,0)` 造一个光标框，候选窗因此开在
+  左上角。改为沿用上一帧真正发出去的框；表格另在绘制时把选中格矩形上报为 IME
+  位置（`sheet_view.rs`），编辑器打开后由 `TextEdit` 覆盖成精确光标。
+- **`on()` 必须在 attach 之后调用**：SDK 文档说预览文本要在 attach 前订阅，但
+  `InputMethodController.on(...)` 在未绑定时直接抛
+  `input method client detached. need to be attached first`——十个重试全失败、
+  输入法完全不弹。顺序只能保持 attach → `registerCallbacksOnce()`。
+- **表格也要把组合字符当成开始编辑**：`sheet_view.rs` 的「选中后直接打字进入
+  编辑」只认 `Event::Text`，而中文走 `Event::Ime(Commit)`，所以单击选中后打
+  中文没有反应、必须双击。补上 `Commit` 分支，并把两者一起从事件队列摘掉以免
+  重复输入。
+- **公共目录不能靠 picker 的单文件授权**：`file://docs/…` 是文件访问框架的虚拟视图，
+  授权只在 ArkTS 的 `fs`（FileAccessFramework）里生效；Rust 侧原生 `open()` 直连内核，
+  沙箱只认「目录级授权」。实测 `PersistPermission` 对单个文件返回 true，
+  但 `File::create` 仍报 `Operation not permitted (os error 1)`；再试着给父目录补授权
+  会被系统拒（`13900001`），因为用户只授权了那一个文件。hicodeer 能按路径访问，
+  是因为它让用户选的是**文件夹**。所以新建笔记本/数据库改成「选文件夹」，
+  文件名由程序给（`note_tab.rs`、`db_tab.rs` 的 OHOS 分支）。
+- **授权随进程结束失效**：picker 的授权只在当次进程内是热的，重启后要重新
+  `ActivatePermission`。`App::open_path` 现在对父目录调 `ensure_root_authorized`
+  （`path_to_uri` + `activate_permission`），与 hicodeer `Setup.ets` 的
+  `HomeDirectory.resolveExisting` 是同一步骤；少了它，首页「最近打开」一重启就全是
+  `EPERM`。
+- **未验证**：输入法是否真的发送 `setPreviewText`。日志里从未出现
+  `PreviewEvent`，即拼音组合串不会被投递到应用，候选条是输入法自己的窗口；
+  `PreviewEvent` 的转发链路已打通（含 UTF-16 到字符索引的换算），但没有实测数据。
 
 ## 构建
 
