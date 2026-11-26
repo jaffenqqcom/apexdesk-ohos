@@ -30,6 +30,6 @@ egui = { version = "0.36.2", features = ["default_fonts"] }
 egui_glow = "0.36.2"
 glow = "0.17"
 log = "0.4"
-openharmony-ability = { path = "../../../openharmony-ability-hicodeer/crates/ability" }
-openharmony-ability-derive = { path = "../../../openharmony-ability-hicodeer/crates/derive" }
-openharmony-ability-plugin-ime = { path = "../../../openharmony-ability-hicodeer/crates/plugin-ime" }
+openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
+openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
+openharmony-ability-plugin-ime = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }

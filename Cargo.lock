@@ -4238,6 +4238,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "openharmony-ability"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "futures-channel",
  "log",
@@ -4253,6 +4254,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-derive"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4262,6 +4264,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-filedropin"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "log",
  "napi-derive-ohos",
@@ -4272,6 +4275,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-filelaunch"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "log",
  "napi-derive-ohos",
@@ -4282,6 +4286,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-filepicker"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "napi-derive-ohos",
  "napi-ohos",
@@ -4291,6 +4296,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-ime"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "log",
  "napi-derive-ohos",
@@ -4301,6 +4307,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-print"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "log",
  "napi-derive-ohos",
@@ -4311,6 +4318,7 @@ dependencies = [
 [[package]]
 name = "openharmony-ability-plugin-tts"
 version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
  "log",
  "napi-derive-ohos",
