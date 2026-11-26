@@ -35,8 +35,18 @@
 - **声音输出**：`libohaudio` 的 `OH_AudioRenderer`，48 kHz、双声道、S16LE，
   环形缓冲的内容由音频线程拉走。
 - **字体**：扫描 `/system/fonts`（HarmonyOS Sans 与各 CJK 字族），
-  与 Android 同一条路径。
-- **输入法**：`@ohos-rs/ability-plugin-ime`。
+  与 Android 同一条路径。界面启动时预加载 `HarmonyOS_Sans_SC.ttf` 作 Han
+  回退，并按语言菜单里各语言的自称文字（Hangul、假名、阿拉伯、泰文等）
+  触发 `cjk::update` 的按脚本回退，语言名因此不再显示方框。
+- **系统语言与主题**：沙箱不设 `LANG`，能力层的 `preferred_locales()`
+  与 `config().color_mode` 分别喂给 `apex_i18n::set_system_locale` 与
+  `RawInput::system_theme`，界面语言和深浅色都跟随系统。
+- **窗口按钮**：程序自绘标题栏发的 `Minimized`/`Maximized` 视口命令交给
+  `openharmony_ability::minimize_main_window` 等能力层窗口动作。
+- **输入法**：`@ohos-rs/ability-plugin-ime`。关键一步是入口里调用
+  `openharmony_ability::set_global_app(app)`：插件回调通过线程局部的全局 app
+  取桥接会话，未发布时每个字符都会以
+  `global OpenHarmonyApp unavailable; dropping IME input` 被丢弃。
 
 ## 构建
 
@@ -63,6 +73,13 @@ script/ohos-install.sh          # hdc 安装并启动
 1. DevEco Studio 的「自动生成签名」：为 `com.apexdesk.office` 绑定本机 UDID 生成
    `p12/cer/p7b`，把三个文件放到 `hap/signing/` 并改名为 `apexdesk.*`。
 2. 已有该 bundle 的签名材料，同样放进 `hap/signing/`。
+
+## Options 菜单的适配
+
+- **渲染器**：只提供 OpenGL ES，保存时强制 `glow`。
+- **使用系统标题栏**：鸿蒙窗口由系统管理，该项隐藏。
+- **设为默认应用**：桌面系统的文件关联，鸿蒙上显示便携模式的说明文字。
+- **朗读**：设备无语音引擎，选项页给出提示（见下方「尚未覆盖」）。
 
 ## 尚未覆盖（需要鸿蒙原生实现）
 

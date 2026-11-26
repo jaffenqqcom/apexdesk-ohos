@@ -245,6 +245,10 @@ pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options
     let app = app_creator(&cc).map_err(Error::AppCreation)?;
 
     log::info!("[apex-ohos] {app_name} starting: surface and input from the ability layer");
+    // The IME plugin (and the other bridge plugins) reach the session through
+    // this thread-local: without it every typed character is dropped with
+    // "global OpenHarmonyApp unavailable".
+    openharmony_ability::set_global_app(native.clone());
     let mut runner = Runner::new(native.clone(), ctx, app, options);
     native.run_loop(move |event| runner.handle(event));
     // The per-frame callback is what paces repaints: egui asks for the next
@@ -280,11 +284,27 @@ struct Runner<'app> {
     ime_shown: bool,
     /// The cursor box last sent to the IME, in pixels.
     ime_rect: Option<[f64; 4]>,
+    /// The system's appearance, for egui's "follow the system" theme.
+    system_dark: Option<bool>,
+    /// Whether the ability's window is maximized, as the title bar shows it.
+    maximized: bool,
+}
+
+/// Maps the ability's colour mode to egui's system theme: `None` leaves the
+/// choice to the program (no system appearance reported yet).
+fn system_dark(mode: openharmony_ability::ColorMode) -> Option<bool> {
+    match mode {
+        openharmony_ability::ColorMode::Dark => Some(true),
+        openharmony_ability::ColorMode::Light => Some(false),
+        _ => None,
+    }
 }
 
 impl<'app> Runner<'app> {
     fn new(native: OpenHarmonyApp, ctx: egui::Context, app: Box<dyn App + 'app>, options: NativeOptions) -> Self {
         let pixels_per_point = native.scale().max(1.0);
+        let dark = system_dark(native.config().color_mode);
+        log::info!("[apex-ohos] system appearance: {dark:?} (color mode {:?})", native.config().color_mode);
         ctx.set_pixels_per_point(pixels_per_point);
         Self {
             native,
@@ -305,6 +325,8 @@ impl<'app> Runner<'app> {
             ime: None,
             ime_shown: false,
             ime_rect: None,
+            system_dark: dark,
+            maximized: openharmony_ability::is_main_window_maximized(),
         }
     }
 
@@ -331,6 +353,7 @@ impl<'app> Runner<'app> {
                 self.repaint = true;
             }
             Event::ConfigChanged(config) => {
+                self.system_dark = system_dark(config.color_mode);
                 let dpi = config.screen_density as u32;
                 let ppp = if dpi == 0 { self.pixels_per_point } else { dpi as f32 / 160.0 }.max(1.0);
                 if (ppp - self.pixels_per_point).abs() > f32::EPSILON {
@@ -414,9 +437,13 @@ impl<'app> Runner<'app> {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size_points)),
             time: Some(self.started.elapsed().as_secs_f64()),
             focused: true,
+            system_theme: self.system_dark.map(|dark| if dark { egui::Theme::Dark } else { egui::Theme::Light }),
             events: std::mem::take(&mut self.events),
             ..Default::default()
         };
+        if let Some(info) = raw.viewports.get_mut(&egui::ViewportId::ROOT) {
+            info.maximized = Some(self.maximized);
+        }
         self.app.raw_input_hook(&self.ctx, &mut raw);
 
         let mut frame = Frame { info: self.frame.info.clone(), storage: None, gl: Some(gl.clone()) };
@@ -446,6 +473,34 @@ impl<'app> Runner<'app> {
             glc.swap_buffers();
         }
 
+        // The window buttons of the frame ApexDesk draws: HarmonyOS applies
+        // minimize and maximize to the ability's own window.
+        if let Some(viewport) = output.viewport_output.get(&egui::ViewportId::ROOT) {
+            for command in &viewport.commands {
+                match command {
+                    egui::ViewportCommand::Minimized(true) => {
+                        log::info!("[apex-ohos] minimize the window");
+                        let ok = openharmony_ability::minimize_main_window();
+                        log::info!("[apex-ohos] minimize_main_window -> {ok}");
+                    }
+                    // The program repeats its request every frame while it sees
+                    // the window restored; only a change of state is forwarded.
+                    egui::ViewportCommand::Maximized(max) if self.maximized != *max => {
+                        log::info!("[apex-ohos] maximize the window: {max}");
+                        let ok = if *max {
+                            openharmony_ability::maximize_main_window()
+                        } else {
+                            openharmony_ability::recover_main_window()
+                        };
+                        log::info!("[apex-ohos] window maximize set to {max} -> {ok}");
+                        self.maximized = *max;
+                        self.repaint = true;
+                    }
+                    egui::ViewportCommand::Maximized(_) => {}
+                    _ => {}
+                }
+            }
+        }
         if let Some(viewport) = output.viewport_output.get(&egui::ViewportId::ROOT)
             && viewport.commands.contains(&egui::ViewportCommand::Close)
         {
@@ -456,21 +511,45 @@ impl<'app> Runner<'app> {
         if ctx.has_requested_repaint() {
             self.repaint = true;
         }
-        self.sync_ime(output.platform_output.ime);
+        // A custom editor may keep the keyboard up through egui's own text
+        // focus instead of its IME output.
+        // A widget that wants text keeps the keyboard up even on frames where
+        // egui sends no IME output of its own; dropping the session on those
+        // frames would close the keyboard mid-typing.
+        let focused = ctx.egui_wants_keyboard_input();
+        let want = if focused || output.platform_output.ime.is_some() {
+            output.platform_output.ime.or_else(|| {
+                focused.then(|| egui::output::IMEOutput {
+                    purpose: egui::IMEPurpose::Normal,
+                    rect: egui::Rect::from_min_size(egui::Pos2::ZERO, size_points),
+                    cursor_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2.0, 20.0)),
+                    should_interrupt_composition: false,
+                })
+            })
+        } else {
+            None
+        };
+        self.sync_ime(want);
     }
 
     /// Shows, hides or moves the soft keyboard, following what the frame asked:
     /// a focused text box brings it up and its cursor box places the candidate
     /// window; losing focus takes it down.
     fn sync_ime(&mut self, want: Option<egui::output::IMEOutput>) {
-        let Some(client) = self.ime.clone() else { return };
+        let Some(client) = self.ime.clone() else {
+            if want.is_some() {
+                log::warn!("[apex-ohos] text focus without an IME client: the keyboard cannot be shown");
+            }
+            return;
+        };
         match want {
             Some(ime) => {
                 if !self.ime_shown {
                     self.ime_shown = true;
                     spawn_ime(move |client| async move {
-                        if let Err(e) = client.attach().await {
-                            log::warn!("[apex-ohos] the keyboard could not be shown: {e}");
+                        match client.attach().await {
+                            Ok(ack) => log::info!("[apex-ohos] keyboard attach acknowledged (accepted={})", ack.accepted),
+                            Err(e) => log::warn!("[apex-ohos] the keyboard could not be shown: {e}"),
                         }
                     }, client.clone());
                 }
@@ -493,8 +572,9 @@ impl<'app> Runner<'app> {
                     self.ime_shown = false;
                     self.ime_rect = None;
                     spawn_ime(move |client| async move {
-                        if let Err(e) = client.detach().await {
-                            log::warn!("[apex-ohos] the keyboard could not be hidden: {e}");
+                        match client.detach().await {
+                            Ok(()) => log::info!("[apex-ohos] keyboard detached"),
+                            Err(e) => log::warn!("[apex-ohos] the keyboard could not be hidden: {e}"),
                         }
                     }, client);
                 }

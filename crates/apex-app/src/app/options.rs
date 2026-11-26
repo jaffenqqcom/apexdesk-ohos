@@ -286,6 +286,12 @@ impl App {
         st.save_doc_format = d.save_doc_format;
         st.dictionaries_folder = d.dictionaries_folder.trim().to_string();
         st.renderer = d.renderer;
+        // [OHOS PORT BEGIN] The HarmonyOS backend provides OpenGL ES only.
+        #[cfg(target_env = "ohos")]
+        {
+            st.renderer = "glow".to_string();
+        }
+        // [OHOS PORT END]
         st.get_data_off = d.get_data_off;
         st.proxy = d.proxy.trim().to_string();
         st.proxy_bypass = d.proxy_bypass.trim().to_string();
@@ -390,7 +396,7 @@ fn general_page(ui: &mut egui::Ui, d: &mut OptionsDlg) {
     });
     ui.checkbox(&mut d.gpu_high, tr("options.gpu_high"));
     ui.label(RichText::new(tr("options.gpu_high_hint")).weak());
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     {
         ui.checkbox(&mut d.system_frame, tr("options.system_frame"));
         ui.label(RichText::new(tr("options.system_frame_hint")).weak());
@@ -433,7 +439,7 @@ fn general_page(ui: &mut egui::Ui, d: &mut OptionsDlg) {
     ui.horizontal(|ui| guard(ui, "OnlySharedTemplates", |ui| ui.checkbox(&mut d.only_shared_templates, tr("policy.OnlySharedTemplates"))));
 
     section(ui, "default_apps.section");
-    if crate::portable::enabled() || cfg!(target_os = "android") {
+    if crate::portable::enabled() || cfg!(any(target_os = "android", target_env = "ohos")) {
         ui.label(RichText::new(tr("default_apps.portable")).weak());
     } else {
         ui.label(tr("default_apps.intro"));
@@ -447,6 +453,10 @@ fn general_page(ui: &mut egui::Ui, d: &mut OptionsDlg) {
     }
 
     section(ui, "speak.button");
+    // [OHOS PORT BEGIN] No speech engine is available on HarmonyOS yet.
+    #[cfg(target_env = "ohos")]
+    ui.label(RichText::new(tr("options.ohos_no_speech")).weak());
+    // [OHOS PORT END]
     crate::speech::start(ui.ctx());
     egui::Grid::new("opt_speech").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);

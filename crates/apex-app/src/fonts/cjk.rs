@@ -182,6 +182,52 @@ struct State {
     bold: Vec<(String, String)>,
 }
 
+/// Preloads one CJK face for the interface on HarmonyOS.
+///
+/// The platform's faces ship under names the desktop candidate lists do not
+/// know (`HarmonyOS_Sans_SC.ttf`, `NotoSansCJK-Regular.ttc`), and the
+/// interface shows Chinese language names before any CJK text is noted, so
+/// without this the first screen draws every Han glyph as a box.
+#[cfg(target_env = "ohos")]
+pub(super) fn preload_ohos(defs: &mut FontDefinitions, paths: &[PathBuf]) {
+    /// Simplified-Chinese faces, best first: HarmonyOS's own, then Noto's.
+    const SC_FILES: [&str; 4] = [
+        "harmonyos_sans_sc.ttf",
+        "notosanscjk-regular.ttc",
+        "notosanssc-regular.ttf",
+        "droidsansfallbackfull.ttf",
+    ];
+    let by_name: HashMap<String, &PathBuf> = paths.iter().filter_map(|p| Some((p.file_name()?.to_str()?.to_lowercase(), p))).collect();
+    for file in SC_FILES {
+        let Some(path) = by_name.get(file).copied() else { continue };
+        let Ok(bytes) = apex_fs::read(path) else {
+            log::warn!("[apex-ohos] the CJK font {} could not be read", path.display());
+            continue;
+        };
+        let index = face_index(path, Region::Sc);
+        let name = format!("cjk:{}#{index}", path.display());
+        if defs.font_data.contains_key(&name) {
+            return;
+        }
+        let mut fd = FontData::from_owned(bytes);
+        fd.index = index;
+        defs.font_data.insert(name.clone(), Arc::new(fd));
+        for chain in defs.families.values_mut() {
+            if !chain.contains(&name) {
+                chain.push(name.clone());
+            }
+        }
+        if let Ok(mut st) = state().lock() {
+            // Han only: kana and Hangul need a face this one may not carry.
+            st.covered |= HAN;
+            st.names.push(name);
+        }
+        log::info!("[apex-ohos] CJK interface font loaded: {} face {index}", path.display());
+        return;
+    }
+    log::warn!("[apex-ohos] no CJK font under /system/fonts: Han text shows as boxes");
+}
+
 fn state() -> &'static Mutex<State> {
     static S: Mutex<State> = Mutex::new(State { region: None, covered: 0, failed: 0, names: Vec::new(), bold: Vec::new() });
     &S

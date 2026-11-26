@@ -361,6 +361,21 @@ pub fn install(ctx: &egui::Context) {
     if let Some(n) = names.get(&(Face::Mono, false)) {
         defs.families.entry(FontFamily::Monospace).or_default().insert(0, n.clone());
     }
+    // [OHOS PORT BEGIN] The language menu lists every language in its own
+    // script; Hangul, kana, Arabic and Thai names need their fallback faces
+    // before the first frame, and no CJK text is noted yet at this point.
+    #[cfg(target_env = "ohos")]
+    for lang in apex_i18n::available() {
+        note_text(lang.name);
+    }
+    #[cfg(target_env = "ohos")]
+    log::info!("[apex-ohos] interface language: {}", apex_i18n::current());
+    // [OHOS PORT END]
+    // [OHOS PORT BEGIN] Load the platform's own Han face first, so simplified
+    // Chinese uses its regional glyphs before any other CJK face is appended.
+    #[cfg(target_env = "ohos")]
+    cjk::preload_ohos(&mut defs, &paths);
+    // [OHOS PORT END]
     cjk::update(&mut defs, &paths);
     if let Ok(mut d) = db().lock() {
         // Families already loaded (for another context: tests) stay, as

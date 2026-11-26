@@ -4,9 +4,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 HDC=${HDC:-/storage/Users/currentUser/.harmonybrew/bin/hdc}
-BUNDLE=com.apexdesk.office
+BUNDLE=com.office.apex
 ABILITY=EntryAbility
-HAP=${HAP:-hap/signing/apexdesk-debug.hap}
+HAP=${HAP:-hap/entry/build/default/outputs/default/entry-default-signed.hap}
 export OHOS_HDC_SERVER_PORT=${OHOS_HDC_SERVER_PORT:-18710}
 
 PORT=${PORT:-$(/bin/param get persist.hdc.port 2>/dev/null || true)}

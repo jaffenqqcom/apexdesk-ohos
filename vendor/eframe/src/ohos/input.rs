@@ -86,9 +86,11 @@ fn axis(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos
     modulate(modifiers, (a.modifiers.control as u64) | ((a.modifiers.shift as u64) << 1) | ((a.modifiers.alt as u64) << 2));
     let pos = Pos2::new(a.x, a.y);
     *pointer = Some(pos);
+    // The device reports the finger's travel; egui wants the content's, so the
+    // sign is the opposite (wheel and trackpad alike).
     events.push(E::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
-        delta: vec2(a.scroll_horizontal as f32, a.scroll_vertical as f32),
+        delta: vec2(-(a.scroll_horizontal as f32), -(a.scroll_vertical as f32)),
         phase: TouchPhase::Move,
         modifiers: *modifiers,
     });
@@ -115,6 +117,7 @@ fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
 }
 
 fn ime(events: &mut Vec<E>, i: &ImeEvent) {
+    log::debug!("[apex-ohos] IME event: {i:?}");
     match i {
         ImeEvent::TextInputEvent(data) => events.push(E::Text(data.text.clone())),
         ImeEvent::BackspaceEvent(n) => {

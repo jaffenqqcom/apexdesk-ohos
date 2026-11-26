@@ -83,6 +83,33 @@ fn openharmony_app(app: OpenHarmonyApp) {
         }
     }
 
+    // HarmonyOS sets no `LANG`, and the ability layer knows the system's
+    // preferred locales. The interface language and the CJK face follow it.
+    if let Some(list) = app.preferred_locales() {
+        log::info!("[apex-ohos] preferred locales: {list}");
+        if let Some(first) = list.split([',', ';', ':']).map(str::trim).find(|s| !s.is_empty()) {
+            apex_i18n::set_system_locale(first);
+            // The sandbox exports LANG=C (or nothing), and the interface reads
+            // LANG before the system locale, so the ability's list wins instead.
+            // SAFETY: at start-up, before the program spawns any thread.
+            unsafe {
+                std::env::set_var("LANG", first);
+                std::env::remove_var("LC_ALL");
+                std::env::remove_var("LC_MESSAGES");
+            }
+            log::info!("[apex-ohos] system locale set to {first}");
+        }
+    } else {
+        log::warn!("[apex-ohos] the ability layer reported no preferred locales");
+    }
+
+    // The system's fonts are where CJK text comes from; a sandbox that cannot
+    // read them would show every non-Latin glyph as a box.
+    match std::fs::read_dir("/system/fonts") {
+        Ok(entries) => log::info!("[apex-ohos] system fonts: {} entries", entries.count()),
+        Err(e) => log::warn!("[apex-ohos] /system/fonts is not readable: {e}"),
+    }
+
     let started = web_time::Instant::now();
     crate::safe_library_search();
     crate::system_locale();
