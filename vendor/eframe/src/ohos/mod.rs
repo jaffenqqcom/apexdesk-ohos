@@ -1,0 +1,539 @@
+//! The eframe API on HarmonyOS: one XComponent surface, EGL + OpenGL ES for
+//! drawing, and the ArkUI input callbacks for events.
+//!
+//! The desktop crate drives everything through winit; HarmonyOS exposes the
+//! same capabilities through the native ability layer instead (a surface, a
+//! per-frame callback, touch/mouse/key/IME events and the window geometry),
+//! so this module implements the pieces apexdesk uses: the App trait, the
+//! Frame it paints through, NativeOptions, and run_native.
+
+mod egl;
+mod input;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use egl::GlContext;
+use egui_glow::ShaderVersion;
+use glow::HasContext as _;
+use openharmony_ability::{Event, OpenHarmonyApp};
+use openharmony_ability_plugin_ime::{ImeClient, ImeExt};
+
+pub use egui;
+pub use glow;
+
+/// The graphics back end. Only OpenGL ES exists on HarmonyOS; Wgpu is kept
+/// so the desktop code that names it still compiles, and it resolves to the
+/// same renderer here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Renderer {
+    #[default]
+    Glow,
+    Wgpu,
+}
+
+impl std::fmt::Display for Renderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Glow => "glow",
+            Self::Wgpu => "wgpu",
+        })
+    }
+}
+
+/// A hook into the event loop's construction. HarmonyOS owns the loop, so
+/// there is nothing to configure and the hook is never called.
+pub struct EventLoopBuilder;
+
+pub type EventLoopBuilderHook = Box<dyn FnOnce(&mut EventLoopBuilder) + 'static>;
+
+/// Options for the OpenGL back end.
+#[derive(Clone, Debug)]
+pub struct GlowOptions {
+    /// Wait for the compositor between frames.
+    pub vsync: bool,
+    pub multisampling: u16,
+    pub depth_buffer: u8,
+    pub stencil_buffer: u8,
+    pub shader_version: Option<ShaderVersion>,
+    pub dithering: bool,
+}
+
+impl Default for GlowOptions {
+    fn default() -> Self {
+        Self { vsync: true, multisampling: 0, depth_buffer: 0, stencil_buffer: 0, shader_version: None, dithering: true }
+    }
+}
+
+impl std::fmt::Debug for NativeOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeOptions").field("renderer", &self.renderer).field("viewport", &self.viewport).finish_non_exhaustive()
+    }
+}
+
+impl Clone for NativeOptions {
+    fn clone(&self) -> Self {
+        Self {
+            viewport: self.viewport.clone(),
+            renderer: self.renderer,
+            event_loop_builder: None,
+            glow_options: self.glow_options.clone(),
+            multisampling: self.multisampling,
+            depth_buffer: self.depth_buffer,
+            stencil_buffer: self.stencil_buffer,
+            run_and_return: self.run_and_return,
+            centered: self.centered,
+            persist_window: self.persist_window,
+            dithering: self.dithering,
+            vsync: self.vsync,
+        }
+    }
+}
+
+/// What the window is asked for. Only the fields apexdesk sets are here:
+/// the size, the title and the icon are the HAP's own on HarmonyOS.
+#[derive(Default)]
+pub struct NativeOptions {
+    pub viewport: egui::ViewportBuilder,
+    pub renderer: Renderer,
+    pub event_loop_builder: Option<EventLoopBuilderHook>,
+    pub glow_options: GlowOptions,
+    pub multisampling: u16,
+    pub depth_buffer: u8,
+    pub stencil_buffer: u8,
+    pub run_and_return: bool,
+    pub centered: bool,
+    pub persist_window: bool,
+    pub dithering: bool,
+    pub vsync: bool,
+}
+
+/// Per-frame information for App.
+pub struct Frame {
+    info: IntegrationInfo,
+    storage: Option<Box<dyn Storage>>,
+    gl: Option<Arc<glow::Context>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IntegrationInfo {
+    /// Seconds of cpu usage of the previous frame, if it was measured.
+    pub cpu_usage: Option<f32>,
+}
+
+impl Frame {
+    /// A Frame for tests that run an App without a window.
+    #[doc(hidden)]
+    pub fn _new_kittest() -> Self {
+        Self { info: IntegrationInfo::default(), storage: None, gl: None }
+    }
+
+    pub fn info(&self) -> &IntegrationInfo {
+        &self.info
+    }
+
+    pub fn storage(&self) -> Option<&dyn Storage> {
+        self.storage.as_deref()
+    }
+
+    pub fn storage_mut(&mut self) -> Option<&mut (dyn Storage + 'static)> {
+        self.storage.as_deref_mut()
+    }
+
+    pub fn gl(&self) -> Option<&Arc<glow::Context>> {
+        self.gl.as_ref()
+    }
+}
+
+/// State kept between runs, as eframe's persistence does on the desktop.
+pub trait Storage {
+    fn get_string(&self, key: &str) -> Option<String>;
+    fn set_string(&mut self, key: &str, value: String);
+    fn flush(&mut self);
+}
+
+/// What the app is given once, at startup.
+pub struct CreationContext<'s> {
+    pub egui_ctx: egui::Context,
+    pub integration_info: IntegrationInfo,
+    pub storage: Option<&'s dyn Storage>,
+    pub gl: Option<Arc<glow::Context>>,
+    pub get_proc_address: Option<Arc<dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void + Send + Sync>>,
+}
+
+/// The application the window runs.
+pub trait App {
+    /// Called before each Self::ui, and also while the window is hidden.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut Frame) {
+        let _ = (ctx, frame);
+    }
+
+    /// Paints one frame into the root ui, which covers the whole window.
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame);
+
+    /// Called on shutdown, to save state.
+    fn save(&mut self, _storage: &mut dyn Storage) {}
+
+    /// Called once on shutdown.
+    fn on_exit(&mut self, _gl: Option<&glow::Context>) {}
+
+    /// What the window shows where nothing is painted.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Rgba::TRANSPARENT.to_array()
+    }
+
+    /// Last chance to edit the frame's input before egui sees it.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, _raw: &mut egui::RawInput) {}
+}
+
+pub type AppCreator<'app> = Box<dyn 'app + FnOnce(&CreationContext<'_>) -> Result<Box<dyn 'app + App>, Box<dyn std::error::Error + Send + Sync>>>;
+
+#[derive(Debug)]
+pub enum Error {
+    /// The asked-for graphics back end could not be started.
+    OpenGL(String),
+    Glutin(String),
+    Wgpu(String),
+    NoGlutinConfigs(egui::ViewportId, isize),
+    /// The window could not be created.
+    Winit(String),
+    /// The app's constructor failed.
+    AppCreation(Box<dyn std::error::Error + Send + Sync>),
+    /// The native ability layer never handed over the surface.
+    NoSurface,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OpenGL(m) | Self::Glutin(m) | Self::Wgpu(m) | Self::Winit(m) => f.write_str(m),
+            Self::NoGlutinConfigs(id, n) => write!(f, "no OpenGL config for viewport {id:?} ({n})"),
+            Self::AppCreation(e) => write!(f, "the app failed to start: {e}"),
+            Self::NoSurface => f.write_str("the XComponent never delivered a surface"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Runs the app in the window the ability layer provides.
+///
+/// The native side calls back on its own thread: this registers the handler and
+/// returns, and every event (surface creation, input, the per-frame tick) is
+/// handled from there.
+pub fn run_native<'app>(app_name: &str, options: NativeOptions, app_creator: AppCreator<'app>) -> Result<()> {
+    let Some(native) = openharmony_ability::global_app() else {
+        return Err(Error::Winit("the HarmonyOS ability layer is not initialised".to_owned()));
+    };
+    run_native_with_app(native, app_name, options, app_creator)
+}
+
+/// The same, with the ability the entry was handed: it is the one that owns the
+/// window, and it exists before any global is published.
+pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options: NativeOptions, app_creator: AppCreator<'app>) -> Result<()> {
+
+    let ctx = egui::Context::default();
+    let cc = CreationContext {
+        egui_ctx: ctx.clone(),
+        integration_info: IntegrationInfo::default(),
+        storage: None,
+        gl: None,
+        get_proc_address: None,
+    };
+    let app = app_creator(&cc).map_err(Error::AppCreation)?;
+
+    log::info!("[apex-ohos] {app_name} starting: surface and input from the ability layer");
+    let mut runner = Runner::new(native.clone(), ctx, app, options);
+    native.run_loop(move |event| runner.handle(event));
+    // The per-frame callback is what paces repaints: egui asks for the next
+    // frame, the next vsync delivers it.
+    native.enable_frame_callback();
+    Ok(())
+}
+
+struct Runner<'app> {
+    native: OpenHarmonyApp,
+    ctx: egui::Context,
+    app: Box<dyn App + 'app>,
+    options: NativeOptions,
+    frame: Frame,
+    started: Instant,
+    gl: Option<GlContext>,
+    glow: Option<Arc<glow::Context>>,
+    painter: Option<egui_glow::Painter>,
+    /// The surface's size in pixels.
+    size: (u32, u32),
+    /// Pixels per point, from the system's density.
+    pixels_per_point: f32,
+    /// Input collected since the last frame.
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+    /// Where the pointer last was, in points.
+    pointer: Option<egui::Pos2>,
+    /// Whether a frame is owed to the screen.
+    repaint: bool,
+    /// The system IME session, once the surface exists.
+    ime: Option<ImeClient>,
+    /// Whether the soft keyboard is up.
+    ime_shown: bool,
+    /// The cursor box last sent to the IME, in pixels.
+    ime_rect: Option<[f64; 4]>,
+}
+
+impl<'app> Runner<'app> {
+    fn new(native: OpenHarmonyApp, ctx: egui::Context, app: Box<dyn App + 'app>, options: NativeOptions) -> Self {
+        let pixels_per_point = native.scale().max(1.0);
+        ctx.set_pixels_per_point(pixels_per_point);
+        Self {
+            native,
+            ctx,
+            app,
+            options,
+            frame: Frame { info: IntegrationInfo::default(), storage: None, gl: None },
+            started: Instant::now(),
+            gl: None,
+            glow: None,
+            painter: None,
+            size: (0, 0),
+            pixels_per_point,
+            events: Vec::new(),
+            modifiers: egui::Modifiers::default(),
+            pointer: None,
+            repaint: true,
+            ime: None,
+            ime_shown: false,
+            ime_rect: None,
+        }
+    }
+
+    fn handle(&mut self, event: Event<'_>) {
+        match event {
+            Event::SurfaceCreate => self.create_surface(),
+            Event::SurfaceDestroy => self.destroy_surface(),
+            Event::WindowResize(size) => {
+                self.size = (size.width.max(1) as u32, size.height.max(1) as u32);
+                self.repaint = true;
+            }
+            Event::WindowRedraw(_) => {
+                if self.repaint || self.ctx.has_requested_repaint() {
+                    self.run_frame();
+                }
+            }
+            Event::Input(input) => {
+                input::handle(&mut self.events, &mut self.modifiers, &mut self.pointer, &input, self.pixels_per_point);
+                if !self.events.is_empty() {
+                    self.repaint = true;
+                }
+            }
+            Event::GainedFocus => {
+                self.repaint = true;
+            }
+            Event::ConfigChanged(config) => {
+                let dpi = config.screen_density as u32;
+                let ppp = if dpi == 0 { self.pixels_per_point } else { dpi as f32 / 160.0 }.max(1.0);
+                if (ppp - self.pixels_per_point).abs() > f32::EPSILON {
+                    self.pixels_per_point = ppp;
+                    self.ctx.set_pixels_per_point(ppp);
+                    self.repaint = true;
+                }
+            }
+            Event::Destroy | Event::WindowDestroy => self.shutdown(),
+            _ => {}
+        }
+    }
+
+    fn create_surface(&mut self) {
+        let Some(window) = self.native.native_window() else {
+            log::error!("[apex-ohos] SurfaceCreate without a native window");
+            return;
+        };
+        let rect = self.native.content_rect();
+        self.size = (rect.width.max(1) as u32, rect.height.max(1) as u32);
+
+        match GlContext::new(window.raw()) {
+            Ok(gl) => {
+                let glow = unsafe { glow::Context::from_loader_function_cstr(GlContext::loader) };
+                let glow = Arc::new(glow);
+                let (w, h) = gl.size();
+                if w > 0 && h > 0 {
+                    self.size = (w, h);
+                }
+                log::info!(
+                    "[apex-ohos] GL ready: {} / {} ({}x{}, {:.2}x)",
+                    unsafe { glow.get_parameter_string(glow::VERSION) },
+                    unsafe { glow.get_parameter_string(glow::RENDERER) },
+                    self.size.0,
+                    self.size.1,
+                    self.pixels_per_point
+                );
+                match egui_glow::Painter::new(glow.clone(), "", Some(ShaderVersion::Es300), self.options.dithering) {
+                    Ok(painter) => {
+                        self.painter = Some(painter);
+                        self.glow = Some(glow);
+                        self.gl = Some(gl);
+                        // The vsync callback only exists once the XComponent is
+                        // mounted, which is what has just happened.
+                        self.native.enable_frame_callback();
+                        match self.native.ime() {
+                            Ok(client) => self.ime = Some(client),
+                            Err(e) => log::warn!("[apex-ohos] the IME is unavailable: {e}"),
+                        }
+                        self.repaint = true;
+                        self.run_frame();
+                    }
+                    Err(e) => log::error!("[apex-ohos] the GL painter failed: {e}"),
+                }
+            }
+            Err(e) => log::error!("[apex-ohos] {e}"),
+        }
+    }
+
+    fn destroy_surface(&mut self) {
+        if let Some(mut painter) = self.painter.take() {
+            painter.destroy();
+        }
+        self.painter = None;
+        self.glow = None;
+        self.gl = None;
+    }
+
+    fn run_frame(&mut self) {
+        let (Some(painter), Some(gl)) = (self.painter.as_mut(), self.glow.as_ref()) else {
+            return;
+        };
+        self.repaint = false;
+
+        let start = Instant::now();
+        let size_points = egui::vec2(
+            self.size.0 as f32 / self.pixels_per_point,
+            self.size.1 as f32 / self.pixels_per_point,
+        );
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size_points)),
+            time: Some(self.started.elapsed().as_secs_f64()),
+            focused: true,
+            events: std::mem::take(&mut self.events),
+            ..Default::default()
+        };
+        self.app.raw_input_hook(&self.ctx, &mut raw);
+
+        let mut frame = Frame { info: self.frame.info.clone(), storage: None, gl: Some(gl.clone()) };
+        let ctx = self.ctx.clone();
+        let app = &mut *self.app;
+        let mut output = ctx.run_ui(raw, |ui| {
+            app.logic(ui.ctx(), &mut frame);
+            app.ui(ui, &mut frame);
+        });
+
+        let clear = self.app.clear_color(&egui::Visuals::dark());
+        // Both are moved into the painter: epaint asserts on dropping a
+        // TexturesDelta whose deltas were never applied.
+        let shapes = std::mem::take(&mut output.shapes);
+        let clipped = ctx.tessellate(shapes, output.pixels_per_point);
+        unsafe {
+            gl.clear_color(clear[0], clear[1], clear[2], clear[3]);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
+        painter.paint_and_update_textures(
+            [self.size.0, self.size.1],
+            output.pixels_per_point,
+            &clipped,
+            &mut output.textures_delta,
+        );
+        if let Some(glc) = self.gl.as_ref() {
+            glc.swap_buffers();
+        }
+
+        if let Some(viewport) = output.viewport_output.get(&egui::ViewportId::ROOT)
+            && viewport.commands.contains(&egui::ViewportCommand::Close)
+        {
+            self.shutdown();
+            return;
+        }
+        self.frame.info.cpu_usage = Some(start.elapsed().as_secs_f32());
+        if ctx.has_requested_repaint() {
+            self.repaint = true;
+        }
+        self.sync_ime(output.platform_output.ime);
+    }
+
+    /// Shows, hides or moves the soft keyboard, following what the frame asked:
+    /// a focused text box brings it up and its cursor box places the candidate
+    /// window; losing focus takes it down.
+    fn sync_ime(&mut self, want: Option<egui::output::IMEOutput>) {
+        let Some(client) = self.ime.clone() else { return };
+        match want {
+            Some(ime) => {
+                if !self.ime_shown {
+                    self.ime_shown = true;
+                    spawn_ime(move |client| async move {
+                        if let Err(e) = client.attach().await {
+                            log::warn!("[apex-ohos] the keyboard could not be shown: {e}");
+                        }
+                    }, client.clone());
+                }
+                // The IME wants pixels relative to the XComponent surface.
+                let ppp = self.pixels_per_point as f64;
+                let r = ime.cursor_rect;
+                let rect = [r.min.x as f64 * ppp, r.min.y as f64 * ppp, r.width() as f64 * ppp, r.height() as f64 * ppp];
+                if self.ime_rect != Some(rect) {
+                    self.ime_rect = Some(rect);
+                    spawn_ime(move |client| async move {
+                        let [x, y, w, h] = rect;
+                        if let Err(e) = client.update_cursor(x, y, w, h).await {
+                            log::debug!("[apex-ohos] the IME cursor box was refused: {e}");
+                        }
+                    }, client);
+                }
+            }
+            None => {
+                if self.ime_shown {
+                    self.ime_shown = false;
+                    self.ime_rect = None;
+                    spawn_ime(move |client| async move {
+                        if let Err(e) = client.detach().await {
+                            log::warn!("[apex-ohos] the keyboard could not be hidden: {e}");
+                        }
+                    }, client);
+                }
+            }
+        }
+    }
+
+    fn shutdown(&mut self) {
+        self.destroy_surface();
+        self.app.on_exit(None);
+        self.native.disable_frame_callback();
+    }
+}
+/// Runs an IME request off the frame's thread: the bridge answers asynchronously
+/// and nothing on screen waits for it.
+fn spawn_ime<F, Fut>(request: F, client: ImeClient)
+where
+    F: FnOnce(ImeClient) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let spawned = std::thread::Builder::new().name("ime".into()).spawn(move || {
+        use std::task::{Context, Poll, Wake, Waker};
+        struct Unpark(std::thread::Thread);
+        impl Wake for Unpark {
+            fn wake(self: std::sync::Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+        let mut cx = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(request(client));
+        loop {
+            match future.as_mut().poll(&mut cx) {
+                Poll::Ready(()) => return,
+                Poll::Pending => std::thread::park(),
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("[apex-ohos] the IME thread could not start: {e}");
+    }
+}

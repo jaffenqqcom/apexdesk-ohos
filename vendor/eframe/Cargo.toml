@@ -1,0 +1,35 @@
+[package]
+name = "eframe"
+version = "0.36.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "eframe for HarmonyOS: the desktop crate's API over an XComponent surface, and the upstream crate everywhere else"
+publish = false
+
+[features]
+default = []
+wgpu = ["eframe_upstream/wgpu"]
+glow = ["eframe_upstream/glow"]
+x11 = ["eframe_upstream/x11"]
+wayland = ["eframe_upstream/wayland"]
+default_fonts = ["eframe_upstream/default_fonts"]
+accesskit = ["eframe_upstream/accesskit"]
+android-native-activity = ["eframe_upstream/android-native-activity"]
+persistence = ["eframe_upstream/persistence"]
+wgpu_no_default_features = ["eframe_upstream/wgpu_no_default_features"]
+
+[dependencies]
+# Everywhere but HarmonyOS the published crate does the work unchanged.
+[target.'cfg(not(target_env = "ohos"))'.dependencies]
+eframe_upstream = { package = "eframe", version = "=0.36.2", default-features = false }
+
+# HarmonyOS: no winit, no glutin, no X11/Wayland: one XComponent surface,
+# OpenGL ES through EGL, input from the native ability layer.
+[target.'cfg(target_env = "ohos")'.dependencies]
+egui = { version = "0.36.2", features = ["default_fonts"] }
+egui_glow = "0.36.2"
+glow = "0.17"
+log = "0.4"
+openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
+openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
+openharmony-ability-plugin-ime = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }

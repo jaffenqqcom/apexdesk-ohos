@@ -1,0 +1,125 @@
+{
+  "app": {
+    "signingConfigs": [
+      {
+        "name": "default",
+        "material": {
+          "storePassword": "0000002041A65A34EA384D6BE13D6F6B00534FED92AB6F0B3355AC0F5C79FD763A1D834A170857D37B12ACBFB7A68706",
+          "certpath": "/storage/Users/currentUser/.ohos/config/default_hapiTME1YW1yi--uPzzRF5fUb_6tQYMljaGkTl1w9O7GxI.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000002041A65A34EA384D6BE13D6F6B00534FED92AB6F0B3355AC0F5C79FD763A1D834A170857D37B12ACBFB7A68706",
+          "profile": "/storage/Users/currentUser/.ohos/config/default_hapiTME1YW1yi--uPzzRF5fUb_6tQYMljaGkTl1w9O7GxI.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "/storage/Users/currentUser/.ohos/config/default_hapiTME1YW1yi--uPzzRF5fUb_6tQYMljaGkTl1w9O7GxI.p12"
+        },
+        "type": "HarmonyOS"
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        "targetSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "6.1.1(24)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "packOptions": {
+            "enableSourceCodeCheck": false
+          },
+          "nativeLib": {
+            "collectAllLibs": true,
+            "debugSymbol": {
+              "strip": true
+            }
+          },
+          "strictMode": {
+            "useNormalizedOHMUrl": true
+          },
+          "externalNativeOptions": {
+            "path": "./src/main/cpp/CMakeLists.txt",
+            "abiFilters": [
+              "arm64-v8a"
+            ]
+          }
+        },
+        "signingConfig": "default",
+        "bundleName": "com.office.apex"
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug",
+        "buildOption": {
+          "debuggable": true
+        }
+      },
+      {
+        "name": "release",
+        "buildOption": {
+          "debuggable": false
+        }
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "native_ability",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/native_ability"
+    },
+    {
+      "name": "plugin_filepicker",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filepicker"
+    },
+    {
+      "name": "plugin_cursor",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/cursor"
+    },
+    {
+      "name": "plugin_pinch",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/pinch"
+    },
+    {
+      "name": "plugin_filedropin",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filedropin"
+    },
+    {
+      "name": "plugin_filelaunch",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filelaunch"
+    },
+    {
+      "name": "plugin_ime",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/ime"
+    },
+    {
+      "name": "plugin_url",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/url"
+    },
+    {
+      "name": "plugin_openbysys",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/openbysys"
+    },
+    {
+      "name": "plugin_print",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/print"
+    },
+    {
+      "name": "plugin_play_notification",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/play-notification"
+    },
+    {
+      "name": "plugin_permission",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/permission"
+    }
+  ]
+}

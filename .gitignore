@@ -1,0 +1,18 @@
+**/obj/
+/target
+/.claude/
+/dist
+__pycache__/# HarmonyOS port: build outputs, the staged ArkTS packages, signing material
+/target-ohos
+/target-linux-check
+/hap/entry/build
+/hap/entry/.cxx
+/hap/oh_modules
+/hap/entry/oh_modules
+/hap/.hvigor
+/hap/build
+/hap/local.properties
+/hap/signing
+/target/ohos-arkts
+/target/backup-libs
+/CRASH-*

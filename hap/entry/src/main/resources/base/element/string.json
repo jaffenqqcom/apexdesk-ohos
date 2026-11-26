@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "ElyOffice"
+    },
+    {
+      "name": "perm_auth_reason",
+      "value": "persist read/write access to files and folders selected by the user"
+    },
+    {
+      "name": "perm_writable_code_memory_reason",
+      "value": "allocate writable and executable memory for the wasmtime JIT compiler to run editor plugins"
+    },
+    {
+      "name": "perm_microphone_reason",
+      "value": "record audio in the audio input test panel"
+    },
+    {
+      "name": "setup_title",
+      "value": "Choose where to store data"
+    },
+    {
+      "name": "setup_lede",
+      "value": "Settings, extensions, language servers and more are stored in this folder"
+    },
+    {
+      "name": "setup_data_folder",
+      "value": "DATA FOLDER"
+    },
+    {
+      "name": "setup_no_folder",
+      "value": "No folder selected"
+    },
+    {
+      "name": "setup_choose",
+      "value": "Choose"
+    },
+    {
+      "name": "setup_change",
+      "value": "Change"
+    },
+    {
+      "name": "setup_final_path",
+      "value": "FINAL PATH"
+    },
+    {
+      "name": "setup_next",
+      "value": "Next"
+    },
+    {
+      "name": "setup_preparing",
+      "value": "Preparing…"
+    }
+  ]
+}

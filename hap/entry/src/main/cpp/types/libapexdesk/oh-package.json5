@@ -1,0 +1,6 @@
+{
+  "name": "libapexdesk.so",
+  "types": "./Index.d.ts",
+  "version": "1.0.0",
+  "description": "ApexDesk's native module (NAPI entry of the ability layer)"
+}
