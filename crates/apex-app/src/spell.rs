@@ -708,7 +708,14 @@ pub fn get_dictionaries(ui: &mut egui::Ui) -> bool {
 /// Proofing items of the Review menus (`as_you_type`: the documents'
 /// red underlines).
 /// `text_lang`: set when "Language of the text…" is chosen (documents).
-pub fn review_items(ui: &mut egui::Ui, as_you_type: bool, mut text_lang: Option<&mut bool>) {
+pub fn review_items(ui: &mut egui::Ui, as_you_type: bool, text_lang: Option<&mut bool>) {
+    checks(ui, as_you_type);
+    language_and_fixes(ui, text_lang);
+}
+
+/// The check boxes of the proofing group: the spell check and, for documents,
+/// the grammar check (two rows of a column).
+pub fn checks(ui: &mut egui::Ui, as_you_type: bool) {
     use crate::{icons::Icon, toolstrip};
     let on = auto();
     if as_you_type && toolstrip::check(ui, on, Icon::Spelling, tr("spell.auto")) {
@@ -717,6 +724,12 @@ pub fn review_items(ui: &mut egui::Ui, as_you_type: bool, mut text_lang: Option<
     if as_you_type {
         crate::grammar::review_items(ui);
     }
+}
+
+/// The dictionary language menu and the AutoCorrect button (two rows of a
+/// column).
+pub fn language_and_fixes(ui: &mut egui::Ui, mut text_lang: Option<&mut bool>) {
+    use crate::{icons::Icon, toolstrip};
     let cur = language();
     toolstrip::small_menu(ui, Some(Icon::Language), tr("spell.language_menu"), "", toolstrip::accent(), |ui| {
         if let Some(t) = text_lang.as_deref_mut() {

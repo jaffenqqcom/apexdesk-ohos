@@ -639,13 +639,12 @@ impl DocView {
             if toolstrip::large(ui, Icon::ReadAloud, tr("speak.button"), tr("speak.tip"), a, self.reading_aloud()).clicked() {
                 self.toggle_read_aloud(ui.ctx());
             }
-            toolstrip::column(ui, |ui| {
-                let mut text_lang = false;
-                crate::spell::review_items(ui, true, Some(&mut text_lang));
-                if text_lang {
-                    self.open_language_dialog();
-                }
-            });
+            let mut text_lang = false;
+            toolstrip::column(ui, |ui| crate::spell::checks(ui, true));
+            toolstrip::column(ui, |ui| crate::spell::language_and_fixes(ui, Some(&mut text_lang)));
+            if text_lang {
+                self.open_language_dialog();
+            }
         });
         b.group("toolstrip.g.accessibility", Icon::ErrorCheck, |ui| {
             if toolstrip::large(ui, Icon::ErrorCheck, tr("access.button"), tr("access.doc_tip"), a, self.access.open).clicked() {
