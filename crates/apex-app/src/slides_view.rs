@@ -376,6 +376,7 @@ impl SlidesView {
     /// The whole view.
     pub fn ui(&mut self, ui: &mut egui::Ui, shell: &mut Shell) {
         self.clamp();
+        self.take_prepared_media();
         if self.show.is_some() {
             self.show_ui(ui);
             return;

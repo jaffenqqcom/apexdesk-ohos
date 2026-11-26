@@ -1,8 +1,16 @@
 //! From ArkUI's input callbacks to egui's events.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use egui::{Event as E, Key, Modifiers, PointerButton, Pos2, TouchPhase, vec2};
+use openharmony_ability::ime::KeyboardStatus;
 use openharmony_ability::xcomponent::{Action, KeyCode, KeyEventData, MouseAction, MouseButton, MouseEventData, TouchEvent, TouchEventData};
 use openharmony_ability::{AxisEventData, InputEvent, ImeEvent};
+
+/// Whether the soft keyboard is up. While it is, its key presses are composed
+/// by the IME and arrive as `insertText`; turning the raw key codes into text
+/// here as well would insert the pinyin letters ahead of the commit.
+static IME_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Translates one device event into egui events, keeping the modifier and
 /// pointer state the next ones rely on.
@@ -27,6 +35,9 @@ fn modulate(modifiers: &mut Modifiers, bits: u64) {
     modifiers.ctrl = bits & 0b001 != 0;
     modifiers.shift = bits & 0b010 != 0;
     modifiers.alt = bits & 0b100 != 0;
+    // egui's shortcut handling asks for the command key; on HarmonyOS that is
+    // Control, as on Linux (so Ctrl+C reaches the copy path).
+    modifiers.command = modifiers.ctrl;
 }
 
 fn mouse(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos2>, m: &MouseEventData, ppp: f32) {
@@ -102,7 +113,10 @@ fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
     // egui tracks the modifier keys itself from the key events; the state the
     // device reports is what the next event will carry.
     match egui_key {
-        Key::ControlLeft | Key::ControlRight => modifiers.ctrl = pressed,
+        Key::ControlLeft | Key::ControlRight => {
+            modifiers.ctrl = pressed;
+            modifiers.command = pressed;
+        }
         Key::ShiftLeft | Key::ShiftRight => modifiers.shift = pressed,
         Key::AltLeft | Key::AltRight => modifiers.alt = pressed,
         Key::SuperLeft | Key::SuperRight => modifiers.command = pressed,
@@ -110,16 +124,44 @@ fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
     }
     events.push(E::Key { key: egui_key, physical_key: None, pressed, repeat: false, modifiers: *modifiers });
     if pressed {
-        if let Some(text) = text_of(k.code, *modifiers) {
-            events.push(E::Text(text.to_string()));
+        // The clipboard belongs to the integration: egui only reports the
+        // shortcut, so the text is read here and handed over as a paste.
+        if modifiers.command && egui_key == Key::V {
+            let text = openharmony_ability::read_content().plain_text;
+            if !text.is_empty() {
+                events.push(E::Paste(text));
+            }
+        }
+        // Copy and cut are reported as commands, the way the desktop back ends
+        // do it: the editor answers with `OutputCommand::CopyText`, which the
+        // integration writes to the system clipboard.
+        if modifiers.command && egui_key == Key::C {
+            events.push(E::Copy);
+        }
+        if modifiers.command && egui_key == Key::X {
+            events.push(E::Cut);
+        }
+        // With the soft keyboard up the IME owns the characters: it sends the
+        // composed result through insertText, so the key codes must not turn
+        // into text as well.
+        if !IME_ACTIVE.load(Ordering::Relaxed) {
+            if let Some(text) = text_of(k.code, *modifiers) {
+                events.push(E::Text(text.to_string()));
+            }
         }
     }
 }
 
 fn ime(events: &mut Vec<E>, i: &ImeEvent) {
-    log::debug!("[apex-ohos] IME event: {i:?}");
+    log::info!("[apex-ohos] IME event: {i:?}");
     match i {
-        ImeEvent::TextInputEvent(data) => events.push(E::Text(data.text.clone())),
+        // The editor distinguishes composed text from a plain keystroke:
+        // Commit replaces the marked text, Text would insert on top of it.
+        ImeEvent::TextInputEvent(data) => events.push(E::Ime(egui::ImeEvent::Commit(data.text.clone()))),
+        ImeEvent::PreviewEvent { text, active } => events.push(E::Ime(egui::ImeEvent::Preedit {
+            text: text.clone(),
+            active_range_chars: active.map(|(start, end)| start..end),
+        })),
         ImeEvent::BackspaceEvent(n) => {
             for _ in 0..(*n).max(1) {
                 events.push(E::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() });
@@ -133,7 +175,17 @@ fn ime(events: &mut Vec<E>, i: &ImeEvent) {
         ImeEvent::EnterEvent(_) => {
             events.push(E::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() });
         }
-        ImeEvent::ImeStatusEvent(_) => {}
+        ImeEvent::ImeStatusEvent(status) => match status {
+            KeyboardStatus::Show => {
+                log::info!("[apex-ohos] the soft keyboard is up: key codes stay text-free");
+                IME_ACTIVE.store(true, Ordering::Relaxed);
+            }
+            KeyboardStatus::Hide => {
+                log::info!("[apex-ohos] the soft keyboard is gone: key codes become text again");
+                IME_ACTIVE.store(false, Ordering::Relaxed);
+            }
+            KeyboardStatus::None => {}
+        },
     }
 }
 

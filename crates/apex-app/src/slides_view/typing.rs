@@ -516,6 +516,20 @@ impl SlidesView {
         let Some(pl) = &t.placed else { return };
         let text = self.typing_text().cloned().unwrap_or_else(|| TextBody::plain(""));
         let sel = t.sel;
+        // The IME follows the caret: without this the integration never asks
+        // the system for text input, so no composition window opens (the
+        // document view reports its caret the same way).
+        if let Some(r) = pl.caret_rect(&text, sel.cursor) {
+            let screen = egui::Rect::from_min_max(pl.screen(r.min.to_vec2()), pl.screen(r.max.to_vec2()));
+            p.ctx().output_mut(|o| {
+                o.ime = Some(egui::output::IMEOutput {
+                    purpose: Default::default(),
+                    rect: screen,
+                    cursor_rect: screen,
+                    should_interrupt_composition: false,
+                });
+            });
+        }
         if !sel.is_empty() {
             let (a, b) = (sel.start(), sel.end());
             for k in a.para..=b.para {

@@ -11,7 +11,8 @@ mod egl;
 mod input;
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use egl::GlContext;
 use egui_glow::ShaderVersion;
@@ -257,6 +258,16 @@ pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options
     Ok(())
 }
 
+/// How long the soft keyboard stays up after the text focus flickers away.
+/// Some self-drawn editors report focus on every other frame; closing the
+/// session there would throw away the composition being typed.
+const IME_GRACE: Duration = Duration::from_millis(1500);
+
+/// How long to wait before asking for the keyboard again after the system
+/// refused the session (the window had no focus yet). Without the pause a
+/// refused attach would be retried every frame.
+const IME_RETRY_DELAY: Duration = Duration::from_millis(500);
+
 struct Runner<'app> {
     native: OpenHarmonyApp,
     ctx: egui::Context,
@@ -282,8 +293,24 @@ struct Runner<'app> {
     ime: Option<ImeClient>,
     /// Whether the soft keyboard is up.
     ime_shown: bool,
+    /// When the text focus was last lost, so a brief gap does not close the
+    /// keyboard (self-drawn editors report focus intermittently).
+    ime_lost: Option<Instant>,
     /// The cursor box last sent to the IME, in pixels.
     ime_rect: Option<[f64; 4]>,
+    /// Set by the attach reply when the system refused the session, so the next
+    /// frame knows the keyboard is not really up and can ask again.
+    ime_attach_refused: Arc<AtomicBool>,
+    /// When the keyboard may be asked for again after a refusal.
+    ime_retry_at: Option<Instant>,
+    /// Whether the ability's window holds the focus. The system drops the input
+    /// session while it does not, and an attach made then is accepted but never
+    /// shows a keyboard, so none is asked for while the window is away.
+    window_focused: bool,
+    /// Set when a session has just been bound: the cursor box sent before the
+    /// binding was refused, so it has to be sent again or the candidate window
+    /// stays where it opened.
+    ime_reposition: Arc<AtomicBool>,
     /// The system's appearance, for egui's "follow the system" theme.
     system_dark: Option<bool>,
     /// Whether the ability's window is maximized, as the title bar shows it.
@@ -349,7 +376,12 @@ impl<'app> Runner<'app> {
             repaint: true,
             ime: None,
             ime_shown: false,
+            ime_lost: None,
             ime_rect: None,
+            ime_attach_refused: Arc::new(AtomicBool::new(false)),
+            ime_retry_at: None,
+            window_focused: true,
+            ime_reposition: Arc::new(AtomicBool::new(false)),
             system_dark: dark,
             maximized: openharmony_ability::is_main_window_maximized(),
         }
@@ -375,7 +407,27 @@ impl<'app> Runner<'app> {
                 }
             }
             Event::GainedFocus => {
+                log::info!("[apex-ohos] window gained focus");
+                let was_away = !self.window_focused;
+                self.window_focused = true;
+                self.ime_retry_at = None;
+                if was_away {
+                    // The session was dropped while the window was away; the
+                    // keyboard has to be asked for again.
+                    self.ime_shown = false;
+                }
                 self.repaint = true;
+            }
+            Event::LostFocus => {
+                // The system drops the input session when the window loses focus,
+                // and nothing tells the editor about it: the keyboard has to be
+                // asked for again when the window comes back.
+                log::info!("[apex-ohos] window lost focus; the keyboard will be bound again on return");
+                self.window_focused = false;
+                self.ime_shown = false;
+                self.ime_lost = None;
+                self.ime_rect = None;
+                self.ime_retry_at = None;
             }
             Event::ConfigChanged(config) => {
                 self.system_dark = system_dark(config.color_mode);
@@ -489,6 +541,20 @@ impl<'app> Runner<'app> {
             app.ui(ui, &mut frame);
         });
 
+        // "Copy" reaches the integration as a command: egui never touches the
+        // system clipboard itself.
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                let content = openharmony_ability::ClipboardContent {
+                    plain_text: text.clone(),
+                    html: None,
+                    images: Vec::new(),
+                };
+                if !openharmony_ability::write_content(&content) {
+                    log::warn!("[apex-ohos] the clipboard refused the copied text");
+                }
+            }
+        }
         let clear = self.app.clear_color(&egui::Visuals::dark());
         // Both are moved into the painter: epaint asserts on dropping a
         // TexturesDelta whose deltas were never applied.
@@ -532,6 +598,16 @@ impl<'app> Runner<'app> {
                         self.repaint = true;
                     }
                     egui::ViewportCommand::Maximized(_) => {}
+                    // A menu asks the integration for the clipboard's text:
+                    // egui does not read the system clipboard by itself.
+                    egui::ViewportCommand::RequestPaste => {
+                        let text = openharmony_ability::read_content().plain_text;
+                        log::info!("[apex-ohos] paste requested by the program: {} byte(s)", text.len());
+                        if !text.is_empty() {
+                            self.events.push(egui::Event::Paste(text));
+                            self.repaint = true;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -546,21 +622,64 @@ impl<'app> Runner<'app> {
         if ctx.has_requested_repaint() {
             self.repaint = true;
         }
-        // A custom editor may keep the keyboard up through egui's own text
-        // focus instead of its IME output.
-        // A widget that wants text keeps the keyboard up even on frames where
-        // egui sends no IME output of its own; dropping the session on those
-        // frames would close the keyboard mid-typing.
+        // The system refused the last attach (the window had no focus yet):
+        // believe nothing about the keyboard and ask again after a pause.
+        // A session that has just been bound never saw the cursor box sent
+        // before it existed: send it again on this frame.
+        if self.ime_reposition.swap(false, Ordering::Relaxed) {
+            self.ime_rect = None;
+        }
+        if self.ime_attach_refused.swap(false, Ordering::Relaxed) {
+            log::info!("[apex-ohos] the keyboard was refused; asking again in {IME_RETRY_DELAY:?}");
+            self.ime_shown = false;
+            self.ime_rect = None;
+            self.ime_retry_at = Some(Instant::now() + IME_RETRY_DELAY);
+        }
         let focused = ctx.egui_wants_keyboard_input();
-        let want = if focused || output.platform_output.ime.is_some() {
-            output.platform_output.ime.or_else(|| {
-                focused.then(|| egui::output::IMEOutput {
+        if focused {
+            self.ime_lost = None;
+        }
+        // The candidate window follows the caret. When this frame reports no
+        // caret, the one sent last time is reused: inventing a spot at the
+        // surface origin would open the window far from the text on the first
+        // keystroke, before the editor has laid its caret out.
+        let last_caret = self.ime_rect.map(|c| {
+            let ppp = self.pixels_per_point as f64;
+            egui::Rect::from_min_size(
+                egui::pos2((c[0] / ppp) as f32, (c[1] / ppp) as f32),
+                egui::vec2((c[2] / ppp) as f32, (c[3] / ppp) as f32),
+            )
+        });
+        let want = if let Some(ime) = output.platform_output.ime {
+            Some(ime)
+        } else if focused {
+            // A widget that wants text keeps the keyboard up on frames where
+            // egui sends no IME output of its own.
+            last_caret.map(|cursor_rect| egui::output::IMEOutput {
+                purpose: egui::IMEPurpose::Normal,
+                rect: cursor_rect,
+                cursor_rect,
+                should_interrupt_composition: false,
+            })
+        } else if self.ime_shown {
+            // Keep the keyboard up for a moment after the focus flickers away,
+            // so a one-frame gap does not restart the session (which clears the
+            // candidate window and drops the text being composed).
+            let lost = *self.ime_lost.get_or_insert_with(Instant::now);
+            if lost.elapsed() < IME_GRACE {
+                let cursor_rect = last_caret
+                    .unwrap_or_else(|| egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2.0, 20.0)));
+                Some(egui::output::IMEOutput {
                     purpose: egui::IMEPurpose::Normal,
                     rect: egui::Rect::from_min_size(egui::Pos2::ZERO, size_points),
-                    cursor_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2.0, 20.0)),
+                    cursor_rect,
                     should_interrupt_composition: false,
                 })
-            })
+            } else {
+                log::info!("[apex-ohos] text focus gone for {:?}; closing the keyboard", lost.elapsed());
+                self.ime_lost = None;
+                None
+            }
         } else {
             None
         };
@@ -579,12 +698,26 @@ impl<'app> Runner<'app> {
         };
         match want {
             Some(ime) => {
-                if !self.ime_shown {
+                let due = self.ime_retry_at.is_none_or(|at| Instant::now() >= at);
+                if self.window_focused && !self.ime_shown && due {
                     self.ime_shown = true;
+                    self.ime_retry_at = None;
+                    let refused = Arc::clone(&self.ime_attach_refused);
+                    let reposition = Arc::clone(&self.ime_reposition);
                     spawn_ime(move |client| async move {
                         match client.attach().await {
-                            Ok(ack) => log::info!("[apex-ohos] keyboard attach acknowledged (accepted={})", ack.accepted),
-                            Err(e) => log::warn!("[apex-ohos] the keyboard could not be shown: {e}"),
+                            Ok(ack) => {
+                                log::info!("[apex-ohos] keyboard attach acknowledged (accepted={})", ack.accepted);
+                                if ack.accepted {
+                                    reposition.store(true, Ordering::Relaxed);
+                                } else {
+                                    refused.store(true, Ordering::Relaxed);
+                                }
+                            }
+                            Err(e) => {
+                                log::warn!("[apex-ohos] the keyboard could not be shown: {e}");
+                                refused.store(true, Ordering::Relaxed);
+                            }
                         }
                     }, client.clone());
                 }

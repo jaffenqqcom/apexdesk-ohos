@@ -1511,6 +1511,19 @@ impl SheetView {
         self.pane_rect = rect;
         let cr = g.cell_rect(self.sh(), self.cursor);
         self.data.cursor_rect = (cr.width() > 0.5 && cr.height() > 0.5 && g.view.intersects(cr)).then_some(cr);
+        // The candidate window follows the selected cell, so it moves with the
+        // selection instead of staying where the previous edit was. The editor,
+        // when one is open, reports the exact caret on top of this.
+        if let Some(cr) = self.data.cursor_rect {
+            ui.ctx().output_mut(|o| {
+                o.ime = Some(egui::output::IMEOutput {
+                    purpose: Default::default(),
+                    rect: cr,
+                    cursor_rect: cr,
+                    should_interrupt_composition: false,
+                });
+            });
+        }
 
         let painter = ui.painter_at(rect);
         self.paint(&painter, &g, rect, ui.visuals());
@@ -1815,13 +1828,21 @@ impl SheetView {
                     started_typing = true;
                     self.begin_edit(ui.ctx(), EditOrigin::Cell, true, Some(t));
                 }
+                // A composed character (pinyin and the like) arrives as an IME
+                // commit, not as text, and starts the edit the same way.
+                Event::Ime(egui::ImeEvent::Commit(t)) if !started_typing && !t.chars().all(char::is_control) && !mods.command => {
+                    started_typing = true;
+                    self.begin_edit(ui.ctx(), EditOrigin::Cell, true, Some(t));
+                }
                 Event::Key { key, pressed: true, modifiers: m, .. } if !started_typing => self.key(ui, key, m, g),
                 _ => {}
             }
         }
         if started_typing {
             // Keep the typed text from reaching the editor twice.
-            ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Text(_))));
+            ui.input_mut(|i| {
+                i.events.retain(|e| !matches!(e, Event::Text(_) | Event::Ime(egui::ImeEvent::Commit(_))))
+            });
         }
     }
 
