@@ -75,55 +75,55 @@
     },
     {
       "name": "native_ability",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/native_ability"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/native_ability"
     },
     {
       "name": "plugin_filepicker",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filepicker"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/filepicker"
     },
     {
       "name": "plugin_cursor",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/cursor"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/cursor"
     },
     {
       "name": "plugin_pinch",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/pinch"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/pinch"
     },
     {
       "name": "plugin_filedropin",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filedropin"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/filedropin"
     },
     {
       "name": "plugin_filelaunch",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/filelaunch"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/filelaunch"
     },
     {
       "name": "plugin_ime",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/ime"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/ime"
     },
     {
       "name": "plugin_url",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/url"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/url"
     },
     {
       "name": "plugin_openbysys",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/openbysys"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/openbysys"
     },
     {
       "name": "plugin_print",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/print"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/print"
     },
     {
       "name": "plugin_tts",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/tts"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/tts"
     },
     {
       "name": "plugin_play_notification",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/play-notification"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/play-notification"
     },
     {
       "name": "plugin_permission",
-      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/permission"
+      "srcPath": "../../../target/ohos-arkts/openharmony-ability/plugins/permission"
     }
   ]
 }

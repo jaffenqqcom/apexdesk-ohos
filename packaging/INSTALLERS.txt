@@ -16,7 +16,7 @@ What each script makes, and whether it has been tried:
   linux/flatpak/       Flatpak manifest and AppStream metadata         UNTESTED
   ohos/build.sh        libapexdesk.so with the OHOS SDK's clang         built and run
   ohos/hap.sh          HAP from hvigor, ArkTS ability packages staged   built and installed
-  ohos/sign.sh         signs the HAP with hap/signing/                  used
+  ohos/sign.sh         signs an unsigned HAP from hap/signing/          used
   ohos/install.sh      hdc install -r and start on the device           used
 
 .github/workflows/ci.yml builds on GitHub Actions, from the public (PolyForm Strict)

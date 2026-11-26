@@ -11,7 +11,7 @@
 | `crates/apex-ohos` | 把 `crates/apex-app/src/main.rs` 编成 HAP 的原生模块（`cdylib`，`libapexdesk.so`），与 `crates/apex-android` 同一个套路。 |
 | `crates/apex-app/src/ohos.rs` | NAPI 入口 `#[ability]`：注册 IME/文件选择插件、装日志、起 eframe 循环。 |
 | `crates/apex-app/src/{sysclip,file_dialog,media/audio_out}.rs` | 剪贴板、文件对话框、声音输出各自的鸿蒙实现。 |
-| `hap/` | HAP 工程（DevEco/hvigor）：AppScope、entry、ArkTS 的 `EntryAbility`、`libapexdesk.so`、ArkTS 能力包。 |
+| `packaging/ohos/hap/` | HAP 工程（DevEco/hvigor）：AppScope、entry、ArkTS 的 `EntryAbility`、`libapexdesk.so`、ArkTS 能力包。 |
 | `packaging/ohos/` | 交叉编译、打包、签名、安装，与 `packaging/android`、`packaging/macos` 同一套格局。 |
 
 ## 渲染与输入
@@ -113,14 +113,13 @@
 ```sh
 packaging/ohos/build.sh         # cargo build → target/aarch64-unknown-linux-ohos/…/libapexdesk.so
 packaging/ohos/hap.sh           # 暂存 ArkTS 能力包 + hvigor assembleHap
-packaging/ohos/sign.sh          # 有 hap/signing/apexdesk.{p12,cer,p7b} 时签名
+packaging/ohos/sign.sh          # 有 packaging/ohos/hap/signing/apexdesk.{p12,cer,p7b} 时签名
 packaging/ohos/install.sh       # hdc 安装并启动
 ```
 
-图标源在 `packaging/ohos/icon/`：`foreground.svg` 是透明底的前景层，`background.svg` 是铺满的渐变背景层，
-两份都用 `resvg` 渲染成 1024×1024 的 PNG；`packaging/linux/apexdesk.svg` 渲染成 1024×1024 的 `app_icon.png`
-和 144×144 的 `startIcon.png`。四张图分别放进 `hap/AppScope/resources/base/media/` 与
-`hap/entry/src/main/resources/base/media/`，两处必须一致，`layered_image.json` 把前两层声明为分层图标。
+图标从 `packaging/linux/apexdesk.svg` 派生：背景层是同一份蓝绿渐变铺满，前景层是该 SVG 去掉背景矩形后的图形，
+两份都用 `resvg` 渲染成 1024×1024；整份 SVG 渲染成 1024×1024 的 `app_icon.png` 和 144×144 的 `startIcon.png`。四张图分别放进 `packaging/ohos/hap/AppScope/resources/base/media/` 与
+`packaging/ohos/hap/entry/src/main/resources/base/media/`，两处必须一致，`layered_image.json` 把前两层声明为分层图标。
 
 **必须用目标默认的链接器**（`aarch64-unknown-linux-ohos-clang`，SDK 里的包装器）。
 鸿蒙只允许执行随 HAP 签名过的二进制，而这个包装器带自动签名钩子，cargo 编译出来的
@@ -134,8 +133,8 @@ packaging/ohos/install.sh       # hdc 安装并启动
 `fail to verify pkcs7 file` 拒收。可用材料有两条路：
 
 1. DevEco Studio 的「自动生成签名」：为 `com.apexdesk.office` 绑定本机 UDID 生成
-   `p12/cer/p7b`，把三个文件放到 `hap/signing/` 并改名为 `apexdesk.*`。
-2. 已有该 bundle 的签名材料，同样放进 `hap/signing/`。
+   `p12/cer/p7b`，把三个文件放到 `packaging/ohos/hap/signing/` 并改名为 `apexdesk.*`。
+2. 已有该 bundle 的签名材料，同样放进 `packaging/ohos/hap/signing/`。
 
 ## Options 菜单的适配
 

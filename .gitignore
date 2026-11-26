@@ -4,14 +4,14 @@
 /dist
 __pycache__/# HarmonyOS port: build outputs, the staged ArkTS packages, signing material
 /target-linux-check
-/hap/entry/build
-/hap/entry/.cxx
-/hap/oh_modules
-/hap/entry/oh_modules
-/hap/.hvigor
-/hap/build
-/hap/local.properties
-/hap/signing
+/packaging/ohos/hap/entry/build
+/packaging/ohos/hap/entry/.cxx
+/packaging/ohos/hap/oh_modules
+/packaging/ohos/hap/entry/oh_modules
+/packaging/ohos/hap/.hvigor
+/packaging/ohos/hap/build
+/packaging/ohos/hap/local.properties
+/packaging/ohos/hap/signing
 /target/ohos-arkts
 /target/backup-libs
 /CRASH-*

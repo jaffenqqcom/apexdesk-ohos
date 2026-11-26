@@ -1,6 +1,6 @@
 import json, pathlib, time, uuid
 L = pathlib.Path("/storage/Users/currentUser/workspace/command-line-tools/sdk/default/openharmony/toolchains/lib")
-out = pathlib.Path("/storage/Users/currentUser/workspace/apexdesk-ohos/hap/signing")
+out = pathlib.Path("/storage/Users/currentUser/workspace/apexdesk-ohos/packaging/ohos/hap/signing")
 out.mkdir(parents=True, exist_ok=True)
 t = json.loads((L / "UnsgnedDebugProfileTemplate.json").read_text())
 now = int(time.time())

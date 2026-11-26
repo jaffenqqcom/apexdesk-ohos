@@ -1,5 +1,5 @@
 #!/bin/sh
-# Signs the HAP hvigor left unsigned, with the material in hap/signing/:
+# Signs the HAP hvigor left unsigned, with the material in packaging/ohos/hap/signing/:
 # apexdesk.p12, apexdesk.cer, apexdesk.p7b (the three files DevEco's automatic
 # signing produces for this bundle).
 #
@@ -9,8 +9,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 L=/storage/Users/currentUser/workspace/command-line-tools/sdk/default/openharmony/toolchains/lib
-S=hap/signing
-IN=hap/entry/build/default/outputs/default/entry-default-unsigned.hap
+S=packaging/ohos/hap/signing
+IN=packaging/ohos/hap/entry/build/default/outputs/default/entry-default-unsigned.hap
 OUT=${OUT:-$S/apexdesk-debug.hap}
 
 [ -f "$S/apexdesk.p12" ] || { echo "missing $S/apexdesk.p12" >&2; exit 1; }

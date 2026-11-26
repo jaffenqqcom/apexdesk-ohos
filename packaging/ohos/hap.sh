@@ -2,9 +2,9 @@
 # Builds the HAP: stages the native module and the ArkTS packages the HAP links
 # against, then runs hvigor's assembleHap.
 #
-# Signing: hvigor signs with the signingConfigs in hap/build-profile.json5
+# Signing: hvigor signs with the signingConfigs in packaging/ohos/hap/build-profile.json5
 # (DevEco's automatic signing writes them). Without any, the HAP comes out
-# unsigned and packaging/ohos/sign.sh signs it from hap/signing/.
+# unsigned and packaging/ohos/sign.sh signs it from packaging/ohos/hap/signing/.
 set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
@@ -23,9 +23,9 @@ done
 # 1. the native module, into the HAP's libs
 SO="$ROOT/target/aarch64-unknown-linux-ohos/$MODE/libapexdesk.so"
 [ -f "$SO" ] || { echo "missing $SO: run packaging/ohos/build.sh first" >&2; exit 1; }
-mkdir -p hap/entry/libs/arm64-v8a
+mkdir -p packaging/ohos/hap/entry/libs/arm64-v8a
 # Stripped: the debug build's symbols would make a 300+ MB library.
-"$TOOLS/sdk/default/openharmony/native/llvm/bin/llvm-strip" --strip-unneeded -o hap/entry/libs/arm64-v8a/libapexdesk.so "$SO"
+"$TOOLS/sdk/default/openharmony/native/llvm/bin/llvm-strip" --strip-unneeded -o packaging/ohos/hap/entry/libs/arm64-v8a/libapexdesk.so "$SO"
 
 # 2. the ArkTS packages (the ability layer and the plugins this HAP uses)
 SRC=/storage/Users/currentUser/workspace/openharmony-ability-hicodeer
@@ -40,7 +40,7 @@ rm -rf "$DST/native_ability/build" "$DST/native_ability/oh_modules" "$DST/native
 find "$DST/plugins" -maxdepth 2 \( -name build -o -name oh_modules -o -name .hvigor \) -exec rm -rf {} +
 
 # 3. build
-cd hap
+cd packaging/ohos/hap
 # Every dependency is a local file: path, so resolving them needs no network;
 # the staging above drops the module links, so this always runs.
 ohpm install --all

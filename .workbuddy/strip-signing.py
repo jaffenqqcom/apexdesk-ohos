@@ -1,5 +1,5 @@
 import json, re, pathlib
-p = pathlib.Path("/storage/Users/currentUser/workspace/apexdesk-ohos/hap/build-profile.json5")
+p = pathlib.Path("/storage/Users/currentUser/workspace/apexdesk-ohos/packaging/ohos/hap/build-profile.json5")
 s = p.read_text()
 d = json.loads(s)
 d["app"].pop("signingConfigs", None)
