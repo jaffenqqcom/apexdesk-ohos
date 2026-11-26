@@ -84,9 +84,11 @@ pub(crate) fn font_dirs() -> Vec<PathBuf> {
         v.push("/System/Library/Fonts/Supplemental".into());
         v.push("/Library/Fonts".into());
         v.push("/System/Library/Fonts".into());
-    } else if cfg!(any(target_os = "android", target_env = "ohos")) {
-        // The system's, and those a phone maker adds: HarmonyOS keeps its own
-        // (HarmonyOS Sans, the CJK families) under /system/fonts.
+    } else if cfg!(target_env = "ohos") {
+        // The ability layer knows where HarmonyOS keeps its fonts
+        // (HarmonyOS Sans, the CJK families, the maker's own).
+        v.extend(openharmony_ability::system_font_dirs());
+    } else if cfg!(target_os = "android") {
         v.push("/system/fonts".into());
         v.push("/system/fonts/app".into());
         v.push("/product/fonts".into());
@@ -373,8 +375,18 @@ pub fn install(ctx: &egui::Context) {
     // [OHOS PORT END]
     // [OHOS PORT BEGIN] Load the platform's own Han face first, so simplified
     // Chinese uses its regional glyphs before any other CJK face is appended.
+    // The file names a host knows live here; `cjk` stays platform-independent.
     #[cfg(target_env = "ohos")]
-    cjk::preload_ohos(&mut defs, &paths);
+    cjk::preload(
+        &mut defs,
+        &paths,
+        &[
+            "harmonyos_sans_sc.ttf",
+            "notosanscjk-regular.ttc",
+            "notosanssc-regular.ttf",
+            "droidsansfallbackfull.ttf",
+        ],
+    );
     // [OHOS PORT END]
     cjk::update(&mut defs, &paths);
     if let Ok(mut d) = db().lock() {

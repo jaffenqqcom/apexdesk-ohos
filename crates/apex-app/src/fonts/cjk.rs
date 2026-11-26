@@ -182,26 +182,18 @@ struct State {
     bold: Vec<(String, String)>,
 }
 
-/// Preloads one CJK face for the interface on HarmonyOS.
+/// Preloads one CJK face for the interface, from `files` tried in order.
 ///
-/// The platform's faces ship under names the desktop candidate lists do not
-/// know (`HarmonyOS_Sans_SC.ttf`, `NotoSansCJK-Regular.ttc`), and the
-/// interface shows Chinese language names before any CJK text is noted, so
-/// without this the first screen draws every Han glyph as a box.
-#[cfg(target_env = "ohos")]
-pub(super) fn preload_ohos(defs: &mut FontDefinitions, paths: &[PathBuf]) {
-    /// Simplified-Chinese faces, best first: HarmonyOS's own, then Noto's.
-    const SC_FILES: [&str; 4] = [
-        "harmonyos_sans_sc.ttf",
-        "notosanscjk-regular.ttc",
-        "notosanssc-regular.ttf",
-        "droidsansfallbackfull.ttf",
-    ];
+/// A platform may ship its faces under names the desktop candidate lists do not
+/// know, and the interface shows Chinese language names before any CJK text is
+/// noted; a host that knows its own names passes them here, so this file stays
+/// platform-independent.
+pub(super) fn preload(defs: &mut FontDefinitions, paths: &[PathBuf], files: &[&str]) {
     let by_name: HashMap<String, &PathBuf> = paths.iter().filter_map(|p| Some((p.file_name()?.to_str()?.to_lowercase(), p))).collect();
-    for file in SC_FILES {
+    for &file in files {
         let Some(path) = by_name.get(file).copied() else { continue };
         let Ok(bytes) = apex_fs::read(path) else {
-            log::warn!("[apex-ohos] the CJK font {} could not be read", path.display());
+            log::warn!("the CJK font {} could not be read", path.display());
             continue;
         };
         let index = face_index(path, Region::Sc);
@@ -222,10 +214,10 @@ pub(super) fn preload_ohos(defs: &mut FontDefinitions, paths: &[PathBuf]) {
             st.covered |= HAN;
             st.names.push(name);
         }
-        log::info!("[apex-ohos] CJK interface font loaded: {} face {index}", path.display());
+        log::info!("CJK interface font loaded: {} face {index}", path.display());
         return;
     }
-    log::warn!("[apex-ohos] no CJK font under /system/fonts: Han text shows as boxes");
+    log::warn!("no CJK interface font found: Han text shows as boxes");
 }
 
 fn state() -> &'static Mutex<State> {
