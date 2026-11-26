@@ -290,6 +290,31 @@ struct Runner<'app> {
     maximized: bool,
 }
 
+/// Files dropped on the window (or handed to it by "Open with"), waiting for
+/// the next frame: the bridge callbacks run outside the frame.
+static DROPPED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Queues a file the system handed to the window, to be opened on the next
+/// frame as if it had been dropped on it.
+pub fn push_dropped_file(path: std::path::PathBuf) {
+    if let Ok(mut q) = DROPPED.lock() {
+        q.push(path);
+    }
+}
+
+#[derive(Debug)]
+struct DroppedPath(std::path::PathBuf);
+
+impl egui::DroppedFile for DroppedPath {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 /// Maps the ability's colour mode to egui's system theme: `None` leaves the
 /// choice to the program (no system appearance reported yet).
 fn system_dark(mode: openharmony_ability::ColorMode) -> Option<bool> {
@@ -441,6 +466,16 @@ impl<'app> Runner<'app> {
             events: std::mem::take(&mut self.events),
             ..Default::default()
         };
+        if let Ok(mut queue) = DROPPED.lock() {
+            if !queue.is_empty() {
+                let files: Vec<egui::DroppedFileHandle> = queue
+                    .drain(..)
+                    .map(|p| std::sync::Arc::new(DroppedPath(p)) as egui::DroppedFileHandle)
+                    .collect();
+                log::info!("[apex-ohos] {} file(s) handed to the window", files.len());
+                raw.dropped_files.extend(files);
+            }
+        }
         if let Some(info) = raw.viewports.get_mut(&egui::ViewportId::ROOT) {
             info.maximized = Some(self.maximized);
         }

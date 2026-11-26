@@ -421,6 +421,8 @@ dependencies = [
  "napi-ohos",
  "openharmony-ability",
  "openharmony-ability-derive",
+ "openharmony-ability-plugin-filedropin",
+ "openharmony-ability-plugin-filelaunch",
  "openharmony-ability-plugin-filepicker",
  "openharmony-ability-plugin-ime",
  "png",
@@ -4255,6 +4257,28 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "openharmony-ability-plugin-filedropin"
+version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=02fa617c17f99391093c51b2dd4d3090b687eadb#02fa617c17f99391093c51b2dd4d3090b687eadb"
+dependencies = [
+ "log",
+ "napi-derive-ohos",
+ "napi-ohos",
+ "openharmony-ability",
+]
+
+[[package]]
+name = "openharmony-ability-plugin-filelaunch"
+version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=02fa617c17f99391093c51b2dd4d3090b687eadb#02fa617c17f99391093c51b2dd4d3090b687eadb"
+dependencies = [
+ "log",
+ "napi-derive-ohos",
+ "napi-ohos",
+ "openharmony-ability",
 ]
 
 [[package]]

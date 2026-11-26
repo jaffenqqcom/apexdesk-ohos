@@ -399,15 +399,28 @@ fn send_to_printer(_printer: &str, _copies: u32, _sides: Sides, path: &std::path
 }
 
 /// Installed printers (CUPS) and the default one.
-#[cfg(not(any(windows, target_arch = "wasm32")))]
+#[cfg(not(any(windows, target_arch = "wasm32", target_env = "ohos")))]
 pub(crate) fn list_printers() -> (Vec<String>, Option<String>) {
     let names: Vec<String> = run("lpstat", &["-e"]).map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()).unwrap_or_default();
     let default = run("lpstat", &["-d"]).and_then(|s| s.rsplit_once(':').map(|(_, d)| d.trim().to_string())).filter(|d| names.contains(d));
     (names, default)
 }
 
+/// HarmonyOS keeps no printer list: the system dialog is the choice.
+#[cfg(target_env = "ohos")]
+pub(crate) fn list_printers() -> (Vec<String>, Option<String>) {
+    (Vec::new(), None)
+}
+
+/// HarmonyOS has no CUPS client; the PDF goes to the system print dialog
+/// (Print Kit) through the `ohos.print` bridge plugin.
+#[cfg(target_env = "ohos")]
+fn send_to_printer(_printer: &str, _copies: u32, _sides: Sides, path: &std::path::Path) -> Result<(), String> {
+    crate::ohos::print_pdf(path)
+}
+
 /// Sends a PDF file to a printer.
-#[cfg(not(any(windows, target_arch = "wasm32")))]
+#[cfg(not(any(windows, target_arch = "wasm32", target_env = "ohos")))]
 fn send_to_printer(printer: &str, copies: u32, sides: Sides, path: &std::path::Path) -> Result<(), String> {
     // Tests print nothing.
     if cfg!(test) {

@@ -5,6 +5,7 @@
 //! desktop builds: the settings, the recovery copies, and eframe's app loop,
 //! whose HarmonyOS side lives in vendor/eframe.
 
+use napi_derive_ohos::napi;
 use openharmony_ability::OpenHarmonyApp;
 use openharmony_ability_derive::ability;
 
@@ -65,6 +66,47 @@ fn openharmony_app(app: OpenHarmonyApp) {
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_filepicker::FilePickerBridgePlugin) {
         log::warn!("[apex-ohos] the file picker could not be registered: {e}");
     }
+    // Files dropped on the window and files the system opens with this program
+    // ("Open with"): both reach the frame as dropped files, which the program
+    // opens the same way it does on the desktop.
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_filedropin::FileDropInBridgePlugin) {
+        log::warn!("[apex-ohos] the file drop plugin could not be registered: {e}");
+    }
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_filelaunch::FileLaunchBridgePlugin) {
+        log::warn!("[apex-ohos] the open-with plugin could not be registered: {e}");
+    }
+    // The system's print dialog (Print Kit), see `PrintBridgePlugin`.
+    if let Err(e) = app.register_plugin(PrintBridgePlugin) {
+        log::warn!("[apex-ohos] the print plugin could not be registered: {e}");
+    }
+    // Read Aloud through Core Speech Kit, see `SpeakBridgePlugin`.
+    if let Err(e) = app.register_plugin(SpeakBridgePlugin) {
+        log::warn!("[apex-ohos] the speech plugin could not be registered: {e}");
+    }
+    openharmony_ability_plugin_filedropin::set_filedropin_callback(Box::new(|event| {
+        if let openharmony_ability_plugin_filedropin::FileDropEventData::Drop { files, .. } = event {
+            log::info!("[apex-ohos] drop with {} file(s)", files.len());
+            for uri in files {
+                // The URI grants read access only once the ability asks for it.
+                let _ = openharmony_ability::activate_permission(&uri);
+                match openharmony_ability::path_from_uri(&uri) {
+                    Some(path) => eframe::push_dropped_file(path),
+                    None => log::warn!("[apex-ohos] dropped URI is not a file: {uri}"),
+                }
+            }
+        }
+    }));
+    openharmony_ability_plugin_filelaunch::set_filelaunch_callback(Box::new(|uris| {
+        log::info!("[apex-ohos] open with: {} file(s)", uris.len());
+        for uri in uris {
+            // "Open with" hands over a URI; the read permission is separate.
+            let _ = openharmony_ability::activate_permission(&uri);
+            match openharmony_ability::path_from_uri(&uri) {
+                Some(path) => eframe::push_dropped_file(path),
+                None => log::warn!("[apex-ohos] opened URI is not a file: {uri}"),
+            }
+        }
+    }));
 
     // Where the app may write: the sandbox's own directories. Without them the
     // settings, recovery copies and temporary files would go to paths the HAP
@@ -149,6 +191,142 @@ fn openharmony_app(app: OpenHarmonyApp) {
     }
 }
 /// The system's file dialogs: the picker the HAP's ArkTS side shows.
+/// The system's print dialog, through a bridge plugin (`PrintPlugin.ets` on the
+/// ArkTS side): the PDF is handed over as a `file://` URI and the system shows
+/// its own print UI, so no CUPS client is needed.
+pub struct PrintBridgePlugin;
+
+impl openharmony_ability::BridgePlugin for PrintBridgePlugin {
+    type Mode = openharmony_ability::AsyncBridge;
+
+    const ID: &'static str = "ohos.print";
+    const REQUIRED_CONTEXTS: &'static [openharmony_ability::BridgeContextRequirement] =
+        &[openharmony_ability::BridgeContextRequirement::UiContext];
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct PrintRequest {
+    /// `file://` URI of the PDF to print.
+    pub uri: String,
+}
+openharmony_ability::impl_bridge_napi_type!(PrintRequest, "ohos.print.PrintRequest");
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct PrintAck {
+    pub accepted: bool,
+}
+openharmony_ability::impl_bridge_napi_type!(PrintAck, "ohos.print.PrintAck");
+
+/// Prints a PDF through the system dialog. The dialog is user-driven and may
+/// stay open for a while, so it runs on its own thread and the print worker
+/// that called this returns at once.
+pub fn print_pdf(path: &std::path::Path) -> Result<(), String> {
+    let Some(app) = files::app() else {
+        return Err("the ability layer is not available".into());
+    };
+    let uri = format!("file://{}", path.display());
+    std::thread::Builder::new()
+        .name("print-dialog".into())
+        .spawn(move || {
+            let result = files::run_future(async move {
+                let bridge = app.bridge()?;
+                bridge
+                    .call_async::<PrintBridgePlugin, PrintRequest, PrintAck>(
+                        "print",
+                        PrintRequest { uri },
+                        openharmony_ability::BridgeCallOptions::default().with_timeout_ms(0),
+                    )
+                    .await
+            });
+            match result {
+                Ok(ack) => log::info!("[apex-ohos] the print dialog finished (accepted={})", ack.accepted),
+                Err(e) => log::warn!("[apex-ohos] the print dialog failed: {e}"),
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Read Aloud through the system's speech engine (Core Speech Kit), by way of
+/// the `SpeakPlugin.ets` bridge plugin.
+pub struct SpeakBridgePlugin;
+
+impl openharmony_ability::BridgePlugin for SpeakBridgePlugin {
+    type Mode = openharmony_ability::AsyncBridge;
+
+    const ID: &'static str = "ohos.speak";
+    const REQUIRED_CONTEXTS: &'static [openharmony_ability::BridgeContextRequirement] =
+        &[openharmony_ability::BridgeContextRequirement::UiContext];
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct SpeakRequest {
+    pub text: String,
+    /// BCP-47 language ("zh-CN"); empty lets the engine pick its default.
+    pub lang: String,
+    /// 1.0 is normal.
+    pub rate: f64,
+}
+openharmony_ability::impl_bridge_napi_type!(SpeakRequest, "ohos.speak.SpeakRequest");
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct SpeakAck {
+    pub accepted: bool,
+}
+openharmony_ability::impl_bridge_napi_type!(SpeakAck, "ohos.speak.SpeakAck");
+
+/// Speaks `text` and returns when the utterance ends (or fails). Callers run
+/// this on the speech worker, never on the frame's thread.
+pub fn speak_text(text: &str, lang: &str, rate: f32) -> Result<(), String> {
+    let Some(app) = files::app() else {
+        return Err("the ability layer is not available".into());
+    };
+    let request = SpeakRequest {
+        text: text.to_owned(),
+        lang: lang.to_owned(),
+        rate: f64::from(rate),
+    };
+    let result = files::run_future(async move {
+        let bridge = app.bridge()?;
+        bridge
+            .call_async::<SpeakBridgePlugin, SpeakRequest, SpeakAck>(
+                "speak",
+                request,
+                openharmony_ability::BridgeCallOptions::default().with_timeout_ms(0),
+            )
+            .await
+    });
+    result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Stops the current utterance. Runs on its own thread: the bridge answer is
+/// delivered on the frame's thread, so waiting for it there would deadlock.
+pub fn stop_speech() {
+    let Some(app) = files::app() else { return };
+    let spawned = std::thread::Builder::new().name("speech-stop".into()).spawn(move || {
+        let result = files::run_future(async move {
+            let bridge = app.bridge()?;
+            bridge
+                .call_async::<SpeakBridgePlugin, SpeakRequest, SpeakAck>(
+                    "stop",
+                    SpeakRequest { text: String::new(), lang: String::new(), rate: 1.0 },
+                    openharmony_ability::BridgeCallOptions::default().with_timeout_ms(5000),
+                )
+                .await
+        });
+        if let Err(e) = result {
+            log::warn!("[apex-ohos] stopping the speech failed: {e}");
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("[apex-ohos] the speech stop thread could not start: {e}");
+    }
+}
+
 pub mod files {
     use std::path::PathBuf;
     use std::sync::mpsc;
@@ -169,6 +347,16 @@ pub mod files {
 
     /// The ability the entry was handed, for the calls the bridge makes later.
     static APP: std::sync::OnceLock<OpenHarmonyApp> = std::sync::OnceLock::new();
+
+    /// The ability the entry stored, for the calls made after start-up.
+    pub fn app() -> Option<OpenHarmonyApp> {
+        APP.get().cloned().or_else(openharmony_ability::global_app)
+    }
+
+    /// Runs a future to completion on the calling thread (a worker here).
+    pub fn run_future<F: std::future::Future>(future: F) -> F::Output {
+        block_on(future)
+    }
 
     /// Remembers the ability for the picker (the entry calls it once).
     pub fn init(app: OpenHarmonyApp) {

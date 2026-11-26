@@ -35,6 +35,8 @@ openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-abilit
 openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
 openharmony-ability-plugin-ime = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
 openharmony-ability-plugin-filepicker = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
+openharmony-ability-plugin-filedropin = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
+openharmony-ability-plugin-filelaunch = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "02fa617c17f99391093c51b2dd4d3090b687eadb" }
 log = "0.4"
 
 apex-sheet.workspace = true

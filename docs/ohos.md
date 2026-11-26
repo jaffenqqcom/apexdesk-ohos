@@ -79,13 +79,15 @@ script/ohos-install.sh          # hdc 安装并启动
 - **渲染器**：只提供 OpenGL ES，保存时强制 `glow`。
 - **使用系统标题栏**：鸿蒙窗口由系统管理，该项隐藏。
 - **设为默认应用**：桌面系统的文件关联，鸿蒙上显示便携模式的说明文字。
-- **朗读**：设备无语音引擎，选项页给出提示（见下方「尚未覆盖」）。
+- **朗读**：已接入 Core Speech Kit（`ohos.speak` 桥接插件 + `SpeakPlugin.ets`）。
+  设备侧音色 `person 13`（聆小珊）为内置；停止时 `shutdown()` 释放引擎、下次重建，
+  否则同一引擎在第二次朗读时不出声。
 
 ## 尚未覆盖（需要鸿蒙原生实现）
 
 - **影片与声音的播放**（演示文稿里的媒体）：桌面版用 GStreamer/FFmpeg 解码，
   设备上没有；要做需接 OHOS 的 `OH_AVCodec`/`OH_AVPlayer`。
-- **朗读**：桌面版调用 `espeak`/`say`，设备上无此程序；需接 Core Speech Kit。
-- **打印**：桌面版调用 `lp`/`lpr`，设备上无；需接打印框架。
+- **打印**：桌面版调用 `lp`/`lpr`，设备上无 CUPS 客户端；已改为「导出 PDF → Print Kit
+  系统打印对话框」（`ohos.print` 插件 + `PrintPlugin.ets`），见上文。
 - **文件拖放**：XComponent 无拖放回调。
 - **多窗口**（`apexdesk` 的实例转发、把标签页挪到新窗口）在单 HAP 内未启用。

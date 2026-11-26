@@ -1,7 +1,16 @@
 import 'libapexdesk.so';
+import { AbilityConstant, Want } from '@kit.AbilityKit';
 import { AsyncBridgePlugin, LazyPlugin, NativeAbility } from '@ohos-rs/ability';
 import { FilePickerPlugin } from '@ohos-rs/ability-plugin-filepicker';
+import { FileDropInPlugin } from '@ohos-rs/ability-plugin-filedropin';
+import { FileLaunchPlugin } from '@ohos-rs/ability-plugin-filelaunch';
 import { ImePlugin } from '@ohos-rs/ability-plugin-ime';
+import { PrintPlugin } from '../plugins/PrintPlugin';
+import { SpeakPlugin } from '../plugins/SpeakPlugin';
+
+// One shared instance: onCreate/onNewWant hand it the want, which may arrive
+// before the plugin itself is installed (it buffers until onInstall).
+const fileLaunch = new FileLaunchPlugin();
 
 // EntryAbility: the HAP's entry point. NativeAbility hands the window, the
 // XComponent surface, input/IME events and the lifecycle down to the native
@@ -15,5 +24,19 @@ export default class EntryAbility extends NativeAbility {
   public bridgePlugins: LazyPlugin[] = [
     new LazyPlugin((): AsyncBridgePlugin => new ImePlugin()),
     new LazyPlugin((): AsyncBridgePlugin => new FilePickerPlugin()),
+    new LazyPlugin((): AsyncBridgePlugin => new FileDropInPlugin()),
+    new LazyPlugin((): AsyncBridgePlugin => fileLaunch),
+    new LazyPlugin((): AsyncBridgePlugin => new PrintPlugin()),
+    new LazyPlugin((): AsyncBridgePlugin => new SpeakPlugin()),
   ];
+
+  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onCreate(want, launchParam);
+    fileLaunch.openFromWant(want);
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onNewWant(want, launchParam);
+    fileLaunch.openFromWant(want);
+  }
 }

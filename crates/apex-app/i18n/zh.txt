@@ -8026,3 +8026,5 @@ phone.compact_tip = 返回手机的简洁界面
 options.macro_revocation_note = 在启用由颁发机构签署的宏之前，ApexDesk 会向该机构查询证书是否已被吊销：机构能看到这台电脑的地址和所查询的证书，看不到文件。
 
 options.ohos_no_speech = 朗读需要系统语音引擎，本机暂未提供。
+
+speak.ohos_system = 系统语音

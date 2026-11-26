@@ -8031,3 +8031,5 @@ phone.compact_tip = Back to the phone's simple interface
 options.macro_revocation_note = Before enabling macros signed through an authority, ApexDesk asks the authority whether the certificate was revoked: it sees this computer's address and which certificate, not the file.
 
 options.ohos_no_speech = Read Aloud needs a system speech engine, which this device does not provide.
+
+speak.ohos_system = System voice

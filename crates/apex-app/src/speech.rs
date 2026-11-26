@@ -899,7 +899,45 @@ fn unb64(s: &str) -> String {
 
 // --- finding an engine ------------------------------------------------------------------------
 
-#[cfg(all(unix, not(target_os = "macos")))]
+/// HarmonyOS: the system's speech engine (Core Speech Kit), through the
+/// `ohos.speak` bridge plugin. It speaks whole utterances; the engine reports
+/// no per-word marks, so Read Aloud highlights nothing while it plays.
+#[cfg(target_env = "ohos")]
+struct SystemSpeech;
+
+#[cfg(target_env = "ohos")]
+impl Backend for SystemSpeech {
+    fn voices(&self) -> Vec<Voice> {
+        vec![Voice { id: "system".to_owned(), name: crate::i18n::tr("speak.ohos_system").to_string(), lang: String::new() }]
+    }
+
+    fn speak(&mut self, utt: u64, text: &str, _voice: Option<&Voice>, lang: &str, rate: f32) -> bool {
+        let text = text.to_owned();
+        let lang = lang.to_owned();
+        apex_fs::thread::spawn(move || {
+            if let Err(e) = crate::ohos::speak_text(&text, &lang, rate) {
+                log::warn!("[apex-ohos] the speech engine refused the text: {e}");
+            }
+            send(Event::End { utt });
+        });
+        true
+    }
+
+    fn stop(&mut self) {
+        crate::ohos::stop_speech();
+    }
+
+    fn pause(&mut self) {}
+
+    fn resume(&mut self) {}
+}
+
+#[cfg(target_env = "ohos")]
+fn find_backend() -> Result<Box<dyn Backend>, String> {
+    Ok(Box::new(SystemSpeech))
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
 fn find_backend() -> Result<Box<dyn Backend>, String> {
     if std::env::var_os("APEXDESK_NO_SPEECHD").is_none() {
         if let Ok(s) = speechd::open() {
