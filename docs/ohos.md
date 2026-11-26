@@ -117,6 +117,11 @@ packaging/ohos/sign.sh          # 有 hap/signing/apexdesk.{p12,cer,p7b} 时签�
 packaging/ohos/install.sh       # hdc 安装并启动
 ```
 
+图标源在 `packaging/ohos/icon/`：`foreground.svg` 是透明底的前景层，`background.svg` 是铺满的渐变背景层，
+两份都用 `resvg` 渲染成 1024×1024 的 PNG；`packaging/linux/apexdesk.svg` 渲染成 1024×1024 的 `app_icon.png`
+和 144×144 的 `startIcon.png`。四张图分别放进 `hap/AppScope/resources/base/media/` 与
+`hap/entry/src/main/resources/base/media/`，两处必须一致，`layered_image.json` 把前两层声明为分层图标。
+
 **必须用目标默认的链接器**（`aarch64-unknown-linux-ohos-clang`，SDK 里的包装器）。
 鸿蒙只允许执行随 HAP 签名过的二进制，而这个包装器带自动签名钩子，cargo 编译出来的
 宿主侧 build script 才能被执行；换成裸 `clang` 会在跑第一个 build script 时
