@@ -5,8 +5,8 @@ import { FilePickerPlugin } from '@ohos-rs/ability-plugin-filepicker';
 import { FileDropInPlugin } from '@ohos-rs/ability-plugin-filedropin';
 import { FileLaunchPlugin } from '@ohos-rs/ability-plugin-filelaunch';
 import { ImePlugin } from '@ohos-rs/ability-plugin-ime';
-import { PrintPlugin } from '../plugins/PrintPlugin';
-import { SpeakPlugin } from '../plugins/SpeakPlugin';
+import { PrintPlugin } from '@ohos-rs/ability-plugin-print';
+import { SpeakPlugin } from '@ohos-rs/ability-plugin-tts';
 
 // One shared instance: onCreate/onNewWant hand it the want, which may arrive
 // before the plugin itself is installed (it buffers until onInstall).

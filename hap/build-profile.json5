@@ -114,6 +114,10 @@
       "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/print"
     },
     {
+      "name": "plugin_tts",
+      "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/tts"
+    },
+    {
       "name": "plugin_play_notification",
       "srcPath": "../target/ohos-arkts/openharmony-ability/plugins/play-notification"
     },

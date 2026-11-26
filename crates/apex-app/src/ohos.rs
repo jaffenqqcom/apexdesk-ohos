@@ -5,57 +5,16 @@
 //! desktop builds: the settings, the recovery copies, and eframe's app loop,
 //! whose HarmonyOS side lives in vendor/eframe.
 
-use napi_derive_ohos::napi;
 use openharmony_ability::OpenHarmonyApp;
 use openharmony_ability_derive::ability;
-
-/// Logs through hilog, the system's own log: the HAP's native module has no
-/// captured stderr, so hilog is where device logs are read from.
-struct Hilog;
-
-#[link(name = "hilog_ndk.z")]
-unsafe extern "C" {
-    fn OH_LOG_Print(kind: i32, level: i32, domain: u32, tag: *const std::ffi::c_char, format: *const std::ffi::c_char, ...) -> i32;
-}
-
-/// The app's log domain (0x0000-0xFFFF are free for applications).
-const DOMAIN: u32 = 0x0A17;
-const LOG_APP: i32 = 0;
-
-impl log::Log for Hilog {
-    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= log::Level::Info
-    }
-
-    fn log(&self, record: &log::Record<'_>) {
-        if !self.enabled(record.metadata()) {
-            return;
-        }
-        let level = match record.level() {
-            log::Level::Error => 6,
-            log::Level::Warn => 5,
-            log::Level::Info => 4,
-            log::Level::Debug => 3,
-            log::Level::Trace => 3,
-        };
-        let tag = std::ffi::CString::new(record.target().rsplit("::").next().unwrap_or(record.target())).unwrap_or_default();
-        let message = std::ffi::CString::new(format!("{}", record.args())).unwrap_or_default();
-        // SAFETY: both strings are NUL-terminated and live for the call; the
-        // format takes one public string argument.
-        unsafe {
-            OH_LOG_Print(LOG_APP, level, DOMAIN, tag.as_ptr(), c"%{public}s".as_ptr(), message.as_ptr());
-        }
-    }
-
-    fn flush(&self) {}
-}
 
 /// The native entry: ArkTS's NativeAbility calls it once, with the ability
 /// layer already holding the window and the surface.
 #[ability]
 fn openharmony_app(app: OpenHarmonyApp) {
-    let _ = log::set_logger(&Hilog);
-    log::set_max_level(log::LevelFilter::Info);
+    // The ability layer owns the system log: the HAP's native module has no
+    // captured stderr, so its `log` records have nowhere else to go.
+    openharmony_ability::init_logging(log::Level::Info);
 
     // The on-screen keyboard's text arrives as IME events (soft keyboard) and
     // as key events (hardware keyboard); the plugin routes the former.
@@ -76,10 +35,10 @@ fn openharmony_app(app: OpenHarmonyApp) {
         log::warn!("[apex-ohos] the open-with plugin could not be registered: {e}");
     }
     // The system's print dialog and Read Aloud.
-    if let Err(e) = app.register_plugin(PrintBridgePlugin) {
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_print::PrintBridgePlugin) {
         log::warn!("[apex-ohos] the print plugin could not be registered: {e}");
     }
-    if let Err(e) = app.register_plugin(SpeakBridgePlugin) {
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_tts::SpeechBridgePlugin) {
         log::warn!("[apex-ohos] the speech plugin could not be registered: {e}");
     }
     openharmony_ability_plugin_filedropin::set_filedropin_callback(Box::new(|event| {
@@ -190,53 +149,21 @@ fn openharmony_app(app: OpenHarmonyApp) {
     }
 }
 
-/// The system's print dialog, through a bridge plugin (`PrintPlugin.ets` on the
-/// ArkTS side): the PDF is handed over as a `file://` URI and the system shows
-/// its own print UI, so no CUPS client is needed.
-pub struct PrintBridgePlugin;
-
-impl openharmony_ability::BridgePlugin for PrintBridgePlugin {
-    type Mode = openharmony_ability::AsyncBridge;
-
-    const ID: &'static str = "ohos.print";
-    const REQUIRED_CONTEXTS: &'static [openharmony_ability::BridgeContextRequirement] =
-        &[openharmony_ability::BridgeContextRequirement::UiContext];
-}
-
-#[napi(object)]
-#[derive(Clone, Debug)]
-pub struct PrintRequest {
-    pub uri: String,
-}
-openharmony_ability::impl_bridge_napi_type!(PrintRequest, "ohos.print.PrintRequest");
-
-#[napi(object)]
-#[derive(Clone, Debug)]
-pub struct PrintAck {
-    pub accepted: bool,
-}
-openharmony_ability::impl_bridge_napi_type!(PrintAck, "ohos.print.PrintAck");
-
+/// The system's print dialog, through the ability layer's print plugin: the file
+/// goes over as an absolute path and the system shows its own print UI, so no
+/// CUPS client is needed.
 pub fn print_pdf(path: &std::path::Path) -> Result<(), String> {
+    use openharmony_ability_plugin_print::PrintExt;
     let Some(app) = files::app() else {
         return Err("the ability layer is not available".into());
     };
-    let uri = format!("file://{}", path.display());
+    let path = path.to_string_lossy().into_owned();
     std::thread::Builder::new()
         .name("print-dialog".into())
         .spawn(move || {
-            let result = files::run_future(async move {
-                let bridge = app.bridge()?;
-                bridge
-                    .call_async::<PrintBridgePlugin, PrintRequest, PrintAck>(
-                        "print",
-                        PrintRequest { uri },
-                        openharmony_ability::BridgeCallOptions::default().with_timeout_ms(0),
-                    )
-                    .await
-            });
+            let result = files::run_future(async move { app.print_files(vec![path]).await });
             match result {
-                Ok(ack) => log::info!("[apex-ohos] the print dialog finished (accepted={})", ack.accepted),
+                Ok(accepted) => log::info!("[apex-ohos] the print dialog finished (accepted={accepted})"),
                 Err(e) => log::warn!("[apex-ohos] the print dialog failed: {e}"),
             }
         })
@@ -244,67 +171,26 @@ pub fn print_pdf(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Read Aloud through the system's speech engine (Core Speech Kit), by way of
-/// the `SpeakPlugin.ets` bridge plugin.
-pub struct SpeakBridgePlugin;
-
-impl openharmony_ability::BridgePlugin for SpeakBridgePlugin {
-    type Mode = openharmony_ability::AsyncBridge;
-
-    const ID: &'static str = "ohos.speak";
-    const REQUIRED_CONTEXTS: &'static [openharmony_ability::BridgeContextRequirement] =
-        &[openharmony_ability::BridgeContextRequirement::UiContext];
-}
-
-#[napi(object)]
-#[derive(Clone, Debug)]
-pub struct SpeakRequest {
-    pub text: String,
-    pub lang: String,
-    pub rate: f64,
-}
-openharmony_ability::impl_bridge_napi_type!(SpeakRequest, "ohos.speak.SpeakRequest");
-
-#[napi(object)]
-#[derive(Clone, Debug)]
-pub struct SpeakAck {
-    pub accepted: bool,
-}
-openharmony_ability::impl_bridge_napi_type!(SpeakAck, "ohos.speak.SpeakAck");
-
-pub fn speak_text(text: &str, lang: &str, rate: f32) -> Result<(), String> {
+/// Read Aloud through the ability layer's speech plugin (Core Speech Kit on the
+/// ArkTS side). The engine has no rate control, so `rate` is only kept for the
+/// caller's signature.
+pub fn speak_text(text: &str, lang: &str, _rate: f32) -> Result<(), String> {
+    use openharmony_ability_plugin_tts::{SpeakRequest, SpeechExt};
     let Some(app) = files::app() else {
         return Err("the ability layer is not available".into());
     };
-    let request = SpeakRequest { text: text.to_owned(), lang: lang.to_owned(), rate: f64::from(rate) };
-    let result = files::run_future(async move {
-        let bridge = app.bridge()?;
-        bridge
-            .call_async::<SpeakBridgePlugin, SpeakRequest, SpeakAck>(
-                "speak",
-                request,
-                openharmony_ability::BridgeCallOptions::default().with_timeout_ms(0),
-            )
-            .await
-    });
+    let request = SpeakRequest { text: text.to_owned(), language: Some(lang.to_owned()) };
+    let result = files::run_future(async move { app.speak(request).await });
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Stops the utterance in flight. Runs on its own thread: the answer is
 /// delivered on the frame's thread, so waiting for it there would deadlock.
 pub fn stop_speech() {
+    use openharmony_ability_plugin_tts::SpeechExt;
     let Some(app) = files::app() else { return };
     let spawned = std::thread::Builder::new().name("speech-stop".into()).spawn(move || {
-        let result = files::run_future(async move {
-            let bridge = app.bridge()?;
-            bridge
-                .call_async::<SpeakBridgePlugin, SpeakRequest, SpeakAck>(
-                    "stop",
-                    SpeakRequest { text: String::new(), lang: String::new(), rate: 1.0 },
-                    openharmony_ability::BridgeCallOptions::default().with_timeout_ms(5000),
-                )
-                .await
-        });
+        let result = files::run_future(async move { app.stop_speaking().await });
         if let Err(e) = result {
             log::warn!("[apex-ohos] stopping the speech failed: {e}");
         }
@@ -312,6 +198,19 @@ pub fn stop_speech() {
     if let Err(e) = spawned {
         log::warn!("[apex-ohos] the speech stop thread could not start: {e}");
     }
+}
+
+/// Re-activates the directory grant that covers `path`.
+///
+/// HarmonyOS forgets URI grants when the process ends; a folder the user picked
+/// in an earlier session is re-activated by its path, and only then can
+/// `std::fs` open files below it again.
+pub fn authorize_for(path: &std::path::Path) {
+    let Some(parent) = path.parent().and_then(|p| p.to_str()) else {
+        return;
+    };
+    let _ = openharmony_ability::ensure_root_authorized(parent);
+    log::info!("[apex-ohos] re-activated {parent} to open {:?}", path.file_name());
 }
 
 pub mod files {
@@ -358,13 +257,34 @@ pub mod files {
             return;
         };
         let options = options_of(&request);
+        // Saving picks a folder: HarmonyOS grants a picked folder for path
+        // access, while a picked file is granted only for URI access, which a
+        // path-based create cannot use. The file name is made here, so callers
+        // keep asking for a path without knowing any of that.
+        let save_name = (request.kind == Kind::Save).then(|| request.file_name.clone());
         let spawned = std::thread::Builder::new().name("file picker".into()).spawn(move || {
             let paths = match block_on(app.show_file_dialog(options)) {
-                Ok(response) => response.files.iter().filter_map(|uri| openharmony_ability::path_from_uri(uri)).collect::<Vec<_>>(),
+                Ok(response) => response.files.iter().filter_map(|uri| {
+                    // Kept in the log so a refused write can be traced to the
+                    // URI the picker handed over, not just its path.
+                    let authorized = openharmony_ability::persist_permission(uri);
+                    let path = openharmony_ability::path_from_uri(uri);
+                    log::info!("[apex-ohos] picker uri={uri} persist={authorized} path={path:?}");
+                    // The file's own grant is not enough for a path-based open:
+                    // the directory holding it has to be granted as well.
+                    if let Some(p) = path.as_ref().and_then(|p| p.to_str()) {
+                        openharmony_ability::authorize_parent(p);
+                    }
+                    path
+                }).collect::<Vec<_>>(),
                 Err(e) => {
                     log::warn!("[apex-ohos] the file picker answered nothing: {e}");
                     Vec::new()
                 }
+            };
+            let paths: Vec<PathBuf> = match save_name {
+                Some(name) => paths.into_iter().map(|dir| unique_path(&dir, &name)).collect(),
+                None => paths,
             };
             let _ = tx.send((!paths.is_empty()).then_some(paths));
         });
@@ -373,19 +293,37 @@ pub mod files {
         }
     }
 
+    /// A path in `dir` for `name`, numbered when that name is already taken.
+    pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let first = dir.join(name);
+        if !first.exists() {
+            return first;
+        }
+        let stem = std::path::Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+        let ext = std::path::Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or("");
+        for n in 2..1000u32 {
+            let candidate = if ext.is_empty() {
+                dir.join(format!("{stem}-{n}"))
+            } else {
+                dir.join(format!("{stem}-{n}.{ext}"))
+            };
+            if !candidate.exists() {
+                return candidate;
+            }
+        }
+        first
+    }
+
     /// The picker's own options for what the window asked.
     fn options_of(request: &Request) -> FileDialogOptions {
         let dialog = match request.kind {
             Kind::Pick | Kind::PickMany => dialog_type::OPEN_FILE,
-            Kind::Folder => dialog_type::OPEN_FOLDER,
-            Kind::Save => dialog_type::SAVE_FILE,
+            // Saving picks a folder; see `ask`.
+            Kind::Folder | Kind::Save => dialog_type::OPEN_FOLDER,
         };
         let mut options = FileDialogOptions::new(dialog).allow_many(matches!(request.kind, Kind::PickMany));
         if let Some(dir) = &request.dir {
             options = options.default_location(dir.to_string_lossy().into_owned());
-        }
-        if request.kind == Kind::Save && !request.file_name.is_empty() {
-            options = options.default_file_name(request.file_name.clone());
         }
         if !request.exts.is_empty() {
             let pattern = request.exts.join(";");
