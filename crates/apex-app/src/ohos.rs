@@ -75,11 +75,10 @@ fn openharmony_app(app: OpenHarmonyApp) {
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_filelaunch::FileLaunchBridgePlugin) {
         log::warn!("[apex-ohos] the open-with plugin could not be registered: {e}");
     }
-    // The system's print dialog (Print Kit), see `PrintBridgePlugin`.
+    // The system's print dialog and Read Aloud.
     if let Err(e) = app.register_plugin(PrintBridgePlugin) {
         log::warn!("[apex-ohos] the print plugin could not be registered: {e}");
     }
-    // Read Aloud through Core Speech Kit, see `SpeakBridgePlugin`.
     if let Err(e) = app.register_plugin(SpeakBridgePlugin) {
         log::warn!("[apex-ohos] the speech plugin could not be registered: {e}");
     }
@@ -190,7 +189,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
         crate::diag::warning(&format!("the window could not start: {e}"));
     }
 }
-/// The system's file dialogs: the picker the HAP's ArkTS side shows.
+
 /// The system's print dialog, through a bridge plugin (`PrintPlugin.ets` on the
 /// ArkTS side): the PDF is handed over as a `file://` URI and the system shows
 /// its own print UI, so no CUPS client is needed.
@@ -207,7 +206,6 @@ impl openharmony_ability::BridgePlugin for PrintBridgePlugin {
 #[napi(object)]
 #[derive(Clone, Debug)]
 pub struct PrintRequest {
-    /// `file://` URI of the PDF to print.
     pub uri: String,
 }
 openharmony_ability::impl_bridge_napi_type!(PrintRequest, "ohos.print.PrintRequest");
@@ -219,9 +217,6 @@ pub struct PrintAck {
 }
 openharmony_ability::impl_bridge_napi_type!(PrintAck, "ohos.print.PrintAck");
 
-/// Prints a PDF through the system dialog. The dialog is user-driven and may
-/// stay open for a while, so it runs on its own thread and the print worker
-/// that called this returns at once.
 pub fn print_pdf(path: &std::path::Path) -> Result<(), String> {
     let Some(app) = files::app() else {
         return Err("the ability layer is not available".into());
@@ -265,9 +260,7 @@ impl openharmony_ability::BridgePlugin for SpeakBridgePlugin {
 #[derive(Clone, Debug)]
 pub struct SpeakRequest {
     pub text: String,
-    /// BCP-47 language ("zh-CN"); empty lets the engine pick its default.
     pub lang: String,
-    /// 1.0 is normal.
     pub rate: f64,
 }
 openharmony_ability::impl_bridge_napi_type!(SpeakRequest, "ohos.speak.SpeakRequest");
@@ -279,17 +272,11 @@ pub struct SpeakAck {
 }
 openharmony_ability::impl_bridge_napi_type!(SpeakAck, "ohos.speak.SpeakAck");
 
-/// Speaks `text` and returns when the utterance ends (or fails). Callers run
-/// this on the speech worker, never on the frame's thread.
 pub fn speak_text(text: &str, lang: &str, rate: f32) -> Result<(), String> {
     let Some(app) = files::app() else {
         return Err("the ability layer is not available".into());
     };
-    let request = SpeakRequest {
-        text: text.to_owned(),
-        lang: lang.to_owned(),
-        rate: f64::from(rate),
-    };
+    let request = SpeakRequest { text: text.to_owned(), lang: lang.to_owned(), rate: f64::from(rate) };
     let result = files::run_future(async move {
         let bridge = app.bridge()?;
         bridge
@@ -303,7 +290,7 @@ pub fn speak_text(text: &str, lang: &str, rate: f32) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Stops the current utterance. Runs on its own thread: the bridge answer is
+/// Stops the utterance in flight. Runs on its own thread: the answer is
 /// delivered on the frame's thread, so waiting for it there would deadlock.
 pub fn stop_speech() {
     let Some(app) = files::app() else { return };

@@ -13,11 +13,7 @@ interface PrintRequest {
   uri: string;
 }
 
-/**
- * The system's print dialog (Print Kit). Rust writes the PDF into the app's
- * sandbox, hands over its `file://` URI, and the system shows its own print UI:
- * no CUPS client and no printer list are needed on the device.
- */
+/** The system's print dialog: Rust hands over a `file://` URI of the PDF. */
 export class PrintPlugin extends AsyncPluginBase {
   readonly id = 'ohos.print';
   readonly requires: BridgeContextRequirement[] = ['ui-context'];
