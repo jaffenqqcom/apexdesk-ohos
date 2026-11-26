@@ -4,9 +4,9 @@
 #
 # Signing: hvigor signs with the signingConfigs in hap/build-profile.json5
 # (DevEco's automatic signing writes them). Without any, the HAP comes out
-# unsigned and script/ohos-sign.sh signs it from hap/signing/.
+# unsigned and packaging/ohos/sign.sh signs it from hap/signing/.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 TOOLS=/storage/Users/currentUser/workspace/command-line-tools
 export PATH=$TOOLS/node/bin:$TOOLS/ohpm/bin:$TOOLS/hvigor/bin:$PATH
@@ -21,8 +21,8 @@ for arg in "$@"; do
 done
 
 # 1. the native module, into the HAP's libs
-SO="$ROOT/target-ohos/aarch64-unknown-linux-ohos/$MODE/libapexdesk.so"
-[ -f "$SO" ] || { echo "missing $SO: run script/ohos-build.sh first" >&2; exit 1; }
+SO="$ROOT/target/aarch64-unknown-linux-ohos/$MODE/libapexdesk.so"
+[ -f "$SO" ] || { echo "missing $SO: run packaging/ohos/build.sh first" >&2; exit 1; }
 mkdir -p hap/entry/libs/arm64-v8a
 # Stripped: the debug build's symbols would make a 300+ MB library.
 "$TOOLS/sdk/default/openharmony/native/llvm/bin/llvm-strip" --strip-unneeded -o hap/entry/libs/arm64-v8a/libapexdesk.so "$SO"

@@ -2,7 +2,7 @@
 # Installs the signed HAP on this device (the device is the host: hdc over the
 # loopback debug port) and starts it.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 HDC=${HDC:-/storage/Users/currentUser/.harmonybrew/bin/hdc}
 BUNDLE=com.office.apex
 ABILITY=EntryAbility

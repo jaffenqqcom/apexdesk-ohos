@@ -7,7 +7,7 @@
 # encrypted in build-profile.json5, and the plain values belong in the shell
 # that runs this, not in a file.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 L=/storage/Users/currentUser/workspace/command-line-tools/sdk/default/openharmony/toolchains/lib
 S=hap/signing
 IN=hap/entry/build/default/outputs/default/entry-default-unsigned.hap

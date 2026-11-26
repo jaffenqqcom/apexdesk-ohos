@@ -14,10 +14,16 @@ What each script makes, and whether it has been tried:
   linux/portable.sh    portable .tar.gz (glibc 2.31, cargo-zigbuild)   built and run
   linux/aur/           Arch PKGBUILD (apexdesk-bin, from the portable)  built with makepkg, installed with pacman; the .pkg.tar.zst is a release asset
   linux/flatpak/       Flatpak manifest and AppStream metadata         UNTESTED
+  ohos/build.sh        libapexdesk.so with the OHOS SDK's clang         built and run
+  ohos/hap.sh          HAP from hvigor, ArkTS ability packages staged   built and installed
+  ohos/sign.sh         signs the HAP with hap/signing/                  used
+  ohos/install.sh      hdc install -r and start on the device           used
 
 .github/workflows/ci.yml builds on GitHub Actions, from the public (PolyForm Strict)
 code, the zips, portables, deb, rpm, dmg, MSI, MSIX (unsigned: for the
-Store, or to sign) and the APK (signed with a debug key made there).
+Store, or to sign) and the APK (signed with a debug key made there). The
+HarmonyOS HAP is not built there: it needs the OHOS SDK and a device, and
+packaging/ohos/hap.sh makes it.
 
 "built and inspected": packages made with a stand-in program and their
 contents and dependencies listed (dpkg-deb -c, rpm -qlp); not installed.

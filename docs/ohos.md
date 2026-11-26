@@ -12,7 +12,7 @@
 | `crates/apex-app/src/ohos.rs` | NAPI 入口 `#[ability]`：注册 IME/文件选择插件、装日志、起 eframe 循环。 |
 | `crates/apex-app/src/{sysclip,file_dialog,media/audio_out}.rs` | 剪贴板、文件对话框、声音输出各自的鸿蒙实现。 |
 | `hap/` | HAP 工程（DevEco/hvigor）：AppScope、entry、ArkTS 的 `EntryAbility`、`libapexdesk.so`、ArkTS 能力包。 |
-| `script/ohos-*.sh` | 交叉编译、打包、签名、安装。 |
+| `packaging/ohos/` | 交叉编译、打包、签名、安装，与 `packaging/android`、`packaging/macos` 同一套格局。 |
 
 ## 渲染与输入
 
@@ -111,10 +111,10 @@
 前提：本机已装 `aarch64-unknown-linux-ohos` Rust 工具链、OHOS SDK、ohpm、hvigor。
 
 ```sh
-script/ohos-build.sh            # cargo build → target-ohos/…/libapexdesk.so
-script/ohos-hap.sh              # 暂存 ArkTS 能力包 + hvigor assembleHap
-script/ohos-sign.sh             # 有 hap/signing/apexdesk.{p12,cer,p7b} 时签名
-script/ohos-install.sh          # hdc 安装并启动
+packaging/ohos/build.sh         # cargo build → target/aarch64-unknown-linux-ohos/…/libapexdesk.so
+packaging/ohos/hap.sh           # 暂存 ArkTS 能力包 + hvigor assembleHap
+packaging/ohos/sign.sh          # 有 hap/signing/apexdesk.{p12,cer,p7b} 时签名
+packaging/ohos/install.sh       # hdc 安装并启动
 ```
 
 **必须用目标默认的链接器**（`aarch64-unknown-linux-ohos-clang`，SDK 里的包装器）。
