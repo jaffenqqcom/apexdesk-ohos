@@ -200,17 +200,25 @@ pub fn stop_speech() {
     }
 }
 
-/// Re-activates the directory grant that covers `path`.
+/// Re-activates the grants that let `path` open by path.
 ///
-/// HarmonyOS forgets URI grants when the process ends; a folder the user picked
-/// in an earlier session is re-activated by its path, and only then can
-/// `std::fs` open files below it again.
+/// HarmonyOS forgets URI grants when the process ends. A file dropped on the
+/// window, or opened with this program, is granted for the file itself, and the
+/// ability layer re-activates that grant here; the folder above it is
+/// re-activated as well, for the files created inside it.
 pub fn authorize_for(path: &std::path::Path) {
-    let Some(parent) = path.parent().and_then(|p| p.to_str()) else {
+    let Some(file) = path.to_str() else {
+        log::warn!("[apex-ohos] {path:?} is not valid UTF-8; its grant is left alone");
         return;
     };
-    let _ = openharmony_ability::ensure_root_authorized(parent);
-    log::info!("[apex-ohos] re-activated {parent} to open {:?}", path.file_name());
+    // The file keeps a persisted grant of its own since the session that opened
+    // it: turning the path back into its URI and activating that grant is what
+    // makes std::fs open it again.
+    let _ = openharmony_ability::ensure_root_authorized(file);
+    if let Some(parent) = path.parent().and_then(|p| p.to_str()) {
+        let _ = openharmony_ability::ensure_root_authorized(parent);
+    }
+    log::info!("[apex-ohos] re-activated the grant for {:?}", path.file_name());
 }
 
 pub mod files {
