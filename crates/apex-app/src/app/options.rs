@@ -87,6 +87,7 @@ enum Page {
     Advanced,
 }
 
+#[cfg(not(target_env = "ohos"))]
 const PAGES: [(Page, Icon, &str); 7] = [
     (Page::General, Icon::Options, "options.general"),
     (Page::Proofing, Icon::Spelling, "options.proofing"),
@@ -94,6 +95,18 @@ const PAGES: [(Page, Icon, &str); 7] = [
     (Page::Lists, Icon::SortAsc, "options.custom_lists"),
     (Page::Macros, Icon::Protect, "options.macros"),
     (Page::Signatures, Icon::Protect, "sign.title"),
+    (Page::Advanced, Icon::Link, "options.advanced"),
+];
+
+// HarmonyOS has no PKCS #11 module to load and no smart-card stack, so the
+// signing page has nothing to configure and is not offered.
+#[cfg(target_env = "ohos")]
+const PAGES: [(Page, Icon, &str); 6] = [
+    (Page::General, Icon::Options, "options.general"),
+    (Page::Proofing, Icon::Spelling, "options.proofing"),
+    (Page::Sheet, Icon::Sheet, "options.sheet"),
+    (Page::Lists, Icon::SortAsc, "options.custom_lists"),
+    (Page::Macros, Icon::Protect, "options.macros"),
     (Page::Advanced, Icon::Link, "options.advanced"),
 ];
 
@@ -286,12 +299,6 @@ impl App {
         st.save_doc_format = d.save_doc_format;
         st.dictionaries_folder = d.dictionaries_folder.trim().to_string();
         st.renderer = d.renderer;
-        // [OHOS PORT BEGIN] The HarmonyOS backend provides OpenGL ES only.
-        #[cfg(target_env = "ohos")]
-        {
-            st.renderer = "glow".to_string();
-        }
-        // [OHOS PORT END]
         st.get_data_off = d.get_data_off;
         st.proxy = d.proxy.trim().to_string();
         st.proxy_bypass = d.proxy_bypass.trim().to_string();
@@ -453,10 +460,6 @@ fn general_page(ui: &mut egui::Ui, d: &mut OptionsDlg) {
     }
 
     section(ui, "speak.button");
-    // [OHOS PORT BEGIN] No speech engine is available on HarmonyOS yet.
-    #[cfg(target_env = "ohos")]
-    ui.label(RichText::new(tr("options.ohos_no_speech")).weak());
-    // [OHOS PORT END]
     crate::speech::start(ui.ctx());
     egui::Grid::new("opt_speech").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);

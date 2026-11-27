@@ -9,6 +9,7 @@
 
 mod egl;
 mod input;
+mod wgpu_backend;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use egl::GlContext;
 use egui_glow::ShaderVersion;
+use wgpu_backend::WgpuBackend;
 use glow::HasContext as _;
 use openharmony_ability::{Event, OpenHarmonyApp};
 use openharmony_ability_plugin_ime::{ImeClient, ImeExt};
@@ -87,6 +89,7 @@ impl Clone for NativeOptions {
             persist_window: self.persist_window,
             dithering: self.dithering,
             vsync: self.vsync,
+            high_performance_gpu: self.high_performance_gpu,
         }
     }
 }
@@ -107,6 +110,8 @@ pub struct NativeOptions {
     pub persist_window: bool,
     pub dithering: bool,
     pub vsync: bool,
+    /// Whether wgpu may pick the high-performance GPU.
+    pub high_performance_gpu: bool,
 }
 
 /// Per-frame information for App.
@@ -236,6 +241,25 @@ pub fn run_native<'app>(app_name: &str, options: NativeOptions, app_creator: App
 pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options: NativeOptions, app_creator: AppCreator<'app>) -> Result<()> {
 
     let ctx = egui::Context::default();
+    // A repaint asked for from another thread (a dialog's answer, a finished
+    // export) has to reach the frame loop: the vsync callback only reads this.
+    let repaint_requested = Arc::new(AtomicBool::new(false));
+    let repaint_later_at: Arc<std::sync::Mutex<Option<Instant>>> = Arc::new(std::sync::Mutex::new(None));
+    {
+        let immediate = Arc::clone(&repaint_requested);
+        let later = Arc::clone(&repaint_later_at);
+        ctx.set_request_repaint_callback(move |info| {
+            // A delayed request must not become an immediate one: the program
+            // asks for one every frame (the autosave heartbeat), and redrawing
+            // for it would keep the CPU at a frame per vsync while idle.
+            if info.delay.is_zero() {
+                immediate.store(true, Ordering::Relaxed);
+            } else if let Ok(mut slot) = later.lock() {
+                let when = Instant::now() + info.delay;
+                *slot = Some(slot.map_or(when, |old| old.min(when)));
+            }
+        });
+    }
     let cc = CreationContext {
         egui_ctx: ctx.clone(),
         integration_info: IntegrationInfo::default(),
@@ -250,7 +274,7 @@ pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options
     // this thread-local: without it every typed character is dropped with
     // "global OpenHarmonyApp unavailable".
     openharmony_ability::set_global_app(native.clone());
-    let mut runner = Runner::new(native.clone(), ctx, app, options);
+    let mut runner = Runner::new(native.clone(), ctx, app, options, repaint_requested, repaint_later_at);
     native.run_loop(move |event| runner.handle(event));
     // The per-frame callback is what paces repaints: egui asks for the next
     // frame, the next vsync delivers it.
@@ -272,6 +296,16 @@ const IME_RETRY_DELAY: Duration = Duration::from_millis(500);
 /// is resized: a smaller change is invisible and not worth a re-layout.
 const PPP_CHANGE_THRESHOLD: f32 = 0.01;
 
+/// A repaint further away than this leaves the window idle: the compositor is
+/// asked for fewer frames until something needs to be drawn again. It has to
+/// exceed the caret's blink period, or the window would leave and re-enter the
+/// idle rate on every blink.
+const IDLE_FRAME_RATE_AFTER: Duration = Duration::from_secs(2);
+
+/// The shortest gap between two frames an input event may trigger: a mouse
+/// that reports faster than this must not outrun the display.
+const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(8);
+
 struct Runner<'app> {
     native: OpenHarmonyApp,
     ctx: egui::Context,
@@ -282,6 +316,8 @@ struct Runner<'app> {
     gl: Option<GlContext>,
     glow: Option<Arc<glow::Context>>,
     painter: Option<egui_glow::Painter>,
+    /// The wgpu back end, when the options asked for it and it started.
+    wgpu: Option<WgpuBackend>,
     /// The surface's size in pixels.
     size: (u32, u32),
     /// Pixels per point, from the system's density.
@@ -293,6 +329,18 @@ struct Runner<'app> {
     pointer: Option<egui::Pos2>,
     /// Whether a frame is owed to the screen.
     repaint: bool,
+    /// When the program asked for the next repaint (`repaint_delay` of the
+    /// previous frame). `None`: nothing is scheduled.
+    repaint_at: Option<Instant>,
+    /// Set when another thread asked for an immediate repaint.
+    repaint_requested: Arc<AtomicBool>,
+    /// When another thread asked for a delayed repaint.
+    repaint_later_at: Arc<std::sync::Mutex<Option<Instant>>>,
+    /// Whether the window is being refreshed at the idle rate.
+    idle_frame_rate: bool,
+    /// When the last frame was drawn: an input event draws at once instead of
+    /// waiting for the next (idle-rate) vsync.
+    last_frame: Instant,
     /// The system IME session, once the surface exists.
     ime: Option<ImeClient>,
     /// Whether the soft keyboard is up.
@@ -357,7 +405,14 @@ fn system_dark(mode: openharmony_ability::ColorMode) -> Option<bool> {
 }
 
 impl<'app> Runner<'app> {
-    fn new(native: OpenHarmonyApp, ctx: egui::Context, app: Box<dyn App + 'app>, options: NativeOptions) -> Self {
+    fn new(
+        native: OpenHarmonyApp,
+        ctx: egui::Context,
+        app: Box<dyn App + 'app>,
+        options: NativeOptions,
+        repaint_requested: Arc<AtomicBool>,
+        repaint_later_at: Arc<std::sync::Mutex<Option<Instant>>>,
+    ) -> Self {
         let pixels_per_point = native.scale().max(1.0);
         let dark = system_dark(native.config().color_mode);
         log::info!("[apex-ohos] system appearance: {dark:?} (color mode {:?})", native.config().color_mode);
@@ -372,12 +427,18 @@ impl<'app> Runner<'app> {
             gl: None,
             glow: None,
             painter: None,
+            wgpu: None,
             size: (0, 0),
             pixels_per_point,
             events: Vec::new(),
             modifiers: egui::Modifiers::default(),
             pointer: None,
             repaint: true,
+            repaint_at: None,
+            repaint_requested,
+            repaint_later_at,
+            idle_frame_rate: false,
+            last_frame: Instant::now() - Duration::from_secs(1),
             ime: None,
             ime_shown: false,
             ime_lost: None,
@@ -397,17 +458,40 @@ impl<'app> Runner<'app> {
             Event::SurfaceDestroy => self.destroy_surface(),
             Event::WindowResize(size) => {
                 self.size = (size.width.max(1) as u32, size.height.max(1) as u32);
-                self.repaint = true;
+                self.wake_frames();
             }
             Event::WindowRedraw(_) => {
-                if self.repaint || self.ctx.has_requested_repaint() {
+                // `has_requested_repaint` is true for a delayed request too, so
+                // it cannot pace frames: the delay of the last frame does.
+                let asked = self.repaint_requested.swap(false, Ordering::Relaxed);
+                let asked_later = match self.repaint_later_at.lock() {
+                    Ok(mut slot) => {
+                        let due = slot.is_some_and(|at| Instant::now() >= at);
+                        if due {
+                            *slot = None;
+                        }
+                        due
+                    }
+                    Err(e) => {
+                        log::warn!("[apex-ohos] the delayed repaint slot is poisoned: {e}");
+                        false
+                    }
+                };
+                let due = self.repaint
+                    || asked
+                    || asked_later
+                    || self.repaint_at.is_some_and(|at| Instant::now() >= at);
+                if due {
                     self.run_frame();
                 }
             }
             Event::Input(input) => {
                 input::handle(&mut self.events, &mut self.modifiers, &mut self.pointer, &input, self.pixels_per_point);
                 if !self.events.is_empty() {
-                    self.repaint = true;
+                    self.wake_frames();
+                    // An idle window gets its frames slowly: draw this one now
+                    // so the first move after a pause is not a second late.
+                    self.draw_if_due();
                 }
             }
             Event::GainedFocus => {
@@ -420,7 +504,7 @@ impl<'app> Runner<'app> {
                     // keyboard has to be asked for again.
                     self.ime_shown = false;
                 }
-                self.repaint = true;
+                self.wake_frames();
             }
             Event::LostFocus => {
                 // The system drops the input session when the window loses focus,
@@ -450,7 +534,7 @@ impl<'app> Runner<'app> {
                     );
                     self.pixels_per_point = ppp;
                     self.ctx.set_pixels_per_point(ppp);
-                    self.repaint = true;
+                    self.wake_frames();
                 } else {
                     log::debug!(
                         "[apex-ohos] configuration update kept pixels per point at {} (font scale {})",
@@ -471,6 +555,25 @@ impl<'app> Runner<'app> {
         };
         let rect = self.native.content_rect();
         self.size = (rect.width.max(1) as u32, rect.height.max(1) as u32);
+
+        // wgpu draws through the same EGL surface, from its own GLES back end.
+        // A device that cannot start it falls back to glow instead of showing
+        // an empty window.
+        if self.options.renderer == Renderer::Wgpu {
+            match WgpuBackend::new(
+                window.raw(),
+                self.size,
+                self.options.high_performance_gpu,
+                self.options.dithering,
+            ) {
+                Ok(backend) => {
+                    self.wgpu = Some(backend);
+                    self.session_ready();
+                    return;
+                }
+                Err(e) => log::error!("[apex-ohos] the wgpu back end failed ({e}); using GLES/glow"),
+            }
+        }
 
         match GlContext::new(window.raw()) {
             Ok(gl) => {
@@ -493,15 +596,7 @@ impl<'app> Runner<'app> {
                         self.painter = Some(painter);
                         self.glow = Some(glow);
                         self.gl = Some(gl);
-                        // The vsync callback only exists once the XComponent is
-                        // mounted, which is what has just happened.
-                        self.native.enable_frame_callback();
-                        match self.native.ime() {
-                            Ok(client) => self.ime = Some(client),
-                            Err(e) => log::warn!("[apex-ohos] the IME is unavailable: {e}"),
-                        }
-                        self.repaint = true;
-                        self.run_frame();
+                        self.session_ready();
                     }
                     Err(e) => log::error!("[apex-ohos] the GL painter failed: {e}"),
                 }
@@ -510,7 +605,40 @@ impl<'app> Runner<'app> {
         }
     }
 
+    /// Draws a frame now if the last one is old enough. The window may be at
+    /// the idle rate, whose next callback is far away.
+    fn draw_if_due(&mut self) {
+        if self.last_frame.elapsed() >= MIN_FRAME_INTERVAL {
+            self.run_frame();
+        }
+    }
+
+    /// Something the user did needs a frame now: the compositor is asked for
+    /// the full rate again, since an idle window runs at a lower one.
+    fn wake_frames(&mut self) {
+        if self.idle_frame_rate {
+            self.idle_frame_rate = false;
+            self.native.set_frame_rate(30, 120, 60);
+            log::debug!("[apex-ohos] frame rate restored to 60 fps");
+        }
+        self.repaint = true;
+    }
+
+    /// What both back ends do once theirs is ready: the frame callback, the
+    /// IME session and the first frame. The vsync callback only exists once the
+    /// XComponent is mounted, which is what has just happened.
+    fn session_ready(&mut self) {
+        self.native.enable_frame_callback();
+        match self.native.ime() {
+            Ok(client) => self.ime = Some(client),
+            Err(e) => log::warn!("[apex-ohos] the IME is unavailable: {e}"),
+        }
+        self.repaint = true;
+        self.run_frame();
+    }
+
     fn destroy_surface(&mut self) {
+        self.wgpu = None;
         if let Some(mut painter) = self.painter.take() {
             painter.destroy();
         }
@@ -520,10 +648,11 @@ impl<'app> Runner<'app> {
     }
 
     fn run_frame(&mut self) {
-        let (Some(painter), Some(gl)) = (self.painter.as_mut(), self.glow.as_ref()) else {
+        if self.wgpu.is_none() && (self.painter.is_none() || self.glow.is_none()) {
             return;
-        };
+        }
         self.repaint = false;
+        self.last_frame = Instant::now();
 
         let start = Instant::now();
         let size_points = egui::vec2(
@@ -553,7 +682,7 @@ impl<'app> Runner<'app> {
         }
         self.app.raw_input_hook(&self.ctx, &mut raw);
 
-        let mut frame = Frame { info: self.frame.info.clone(), storage: None, gl: Some(gl.clone()) };
+        let mut frame = Frame { info: self.frame.info.clone(), storage: None, gl: self.glow.clone() };
         let ctx = self.ctx.clone();
         let app = &mut *self.app;
         let mut output = ctx.run_ui(raw, |ui| {
@@ -580,17 +709,27 @@ impl<'app> Runner<'app> {
         // TexturesDelta whose deltas were never applied.
         let shapes = std::mem::take(&mut output.shapes);
         let clipped = ctx.tessellate(shapes, output.pixels_per_point);
-        unsafe {
-            gl.clear_color(clear[0], clear[1], clear[2], clear[3]);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-        }
-        painter.paint_and_update_textures(
-            [self.size.0, self.size.1],
-            output.pixels_per_point,
-            &clipped,
-            &mut output.textures_delta,
-        );
-        if let Some(glc) = self.gl.as_ref() {
+        if let Some(wgpu) = self.wgpu.as_mut() {
+            wgpu.paint(
+                self.size,
+                output.pixels_per_point,
+                clear,
+                &clipped,
+                &mut output.textures_delta,
+            );
+        } else if let (Some(painter), Some(gl), Some(glc)) =
+            (self.painter.as_mut(), self.glow.as_ref(), self.gl.as_ref())
+        {
+            unsafe {
+                gl.clear_color(clear[0], clear[1], clear[2], clear[3]);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+            }
+            painter.paint_and_update_textures(
+                [self.size.0, self.size.1],
+                output.pixels_per_point,
+                &clipped,
+                &mut output.textures_delta,
+            );
             glc.swap_buffers();
         }
 
@@ -639,8 +778,39 @@ impl<'app> Runner<'app> {
             return;
         }
         self.frame.info.cpu_usage = Some(start.elapsed().as_secs_f32());
-        if ctx.has_requested_repaint() {
+        // Schedule the next frame from what the program asked for. A delayed
+        // request (the autosave heartbeat, a tooltip) must not become a frame
+        // per vsync: that would keep the CPU busy while nothing changes.
+        let delay = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        if delay.is_zero() {
             self.repaint = true;
+            self.repaint_at = None;
+        } else if delay == Duration::MAX {
+            self.repaint = false;
+            self.repaint_at = None;
+        } else {
+            self.repaint = false;
+            self.repaint_at = Some(Instant::now() + delay);
+        }
+
+        // Nothing needs a frame for a while: drop the compositor to the idle
+        // rate below instead of one frame per vsync. The per-frame callback is
+        // what costs CPU on an idle window (nothing is drawn).
+        let idle = delay == Duration::MAX || delay > IDLE_FRAME_RATE_AFTER;
+        if idle != self.idle_frame_rate {
+            self.idle_frame_rate = idle;
+            if idle {
+                // A much lower rate left the first move after a pause waiting
+                // for the compositor; 20 fps keeps that to a frame time or two
+                // while still cutting the idle cost by two thirds.
+                self.native.set_frame_rate(20, 20, 20);
+            } else {
+                self.native.set_frame_rate(30, 120, 60);
+            }
+            log::info!("[apex-ohos] frame rate set to {}", if idle { "20 fps (idle)" } else { "60 fps" });
         }
         // The system refused the last attach (the window had no focus yet):
         // believe nothing about the keyboard and ask again after a pause.

@@ -14,7 +14,14 @@ use openharmony_ability_derive::ability;
 fn openharmony_app(app: OpenHarmonyApp) {
     // The ability layer owns the system log: the HAP's native module has no
     // captured stderr, so its `log` records have nowhere else to go.
-    openharmony_ability::init_logging(log::Level::Info);
+    // Debug builds keep every record down to info; release builds keep only
+    // warnings and errors so the device log is not flooded.
+    let max_log_level = if cfg!(debug_assertions) {
+        log::Level::Info
+    } else {
+        log::Level::Warn
+    };
+    openharmony_ability::init_logging(max_log_level);
 
     // The on-screen keyboard's text arrives as IME events (soft keyboard) and
     // as key events (hardware keyboard); the plugin routes the former.
@@ -33,6 +40,14 @@ fn openharmony_app(app: OpenHarmonyApp) {
     }
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_filelaunch::FileLaunchBridgePlugin) {
         log::warn!("[apex-ohos] the open-with plugin could not be registered: {e}");
+    }
+    // External URLs (Help, Get Data pages, mail links) and files handed to the
+    // program registered for their type: HarmonyOS has no `xdg-open`.
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_url::UrlBridgePlugin) {
+        log::warn!("[apex-ohos] the URL plugin could not be registered: {e}");
+    }
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_openbysys::OpenBySysBridgePlugin) {
+        log::warn!("[apex-ohos] the open-by-system plugin could not be registered: {e}");
     }
     // The system's print dialog and Read Aloud.
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_print::PrintBridgePlugin) {
@@ -135,17 +150,95 @@ fn openharmony_app(app: OpenHarmonyApp) {
     }
 
     let prefs = crate::settings::Settings::load();
+    // The system keeps the folder grants the user gave across restarts, but a
+    // new process has to activate them: `open_path` does that for a file before
+    // reading it, and the folders named in the options need the same step.
+    restore_folder_grants(&prefs);
     let files: Vec<std::path::PathBuf> = Vec::new();
     // The ability handed to this entry owns the window: hand it to the runner
     // (the global one is published later, once the session starts).
     files::init(app.clone());
-    let result = eframe::run_native_with_app(app, "ApexDesk", crate::options(None, eframe::Renderer::Glow, &prefs, false), Box::new(move |cc| {
+    let result = eframe::run_native_with_app(app, "ApexDesk", crate::options(None, crate::renderer(&prefs), &prefs, false), Box::new(move |cc| {
         Ok(Box::new(crate::app::App::new(cc, files, None, started)))
     }));
 
     if let Err(e) = result {
         log::error!("[apex-ohos] the window could not start: {e}");
         crate::diag::warning(&format!("the window could not start: {e}"));
+    }
+}
+
+/// Re-activates the persisted grant of every folder named in the options.
+/// HarmonyOS keeps the grant across restarts but only activates it in the
+/// process that asks, so a new process asks again before reading.
+fn restore_folder_grants(settings: &crate::settings::Settings) {
+    let folders = [
+        &settings.templates_folder,
+        &settings.building_blocks_folder,
+        &settings.library_folder,
+        &settings.dictionaries_folder,
+        &settings.cert_roots,
+    ];
+    for folder in folders {
+        let folder = folder.trim();
+        if folder.is_empty() {
+            continue;
+        }
+        log::info!("[apex-ohos] restoring the grant of {folder}");
+        // The call answers the path it resolved; a folder the system refuses
+        // comes back unchanged, which is what the debug record shows.
+        let resolved = openharmony_ability::ensure_root_authorized(folder);
+        log::debug!("[apex-ohos] the grant of {folder} resolves to {}", resolved.display());
+    }
+    for folder in &settings.trusted_locations {
+        log::info!("[apex-ohos] restoring the grant of {}", folder.display());
+        let resolved = openharmony_ability::ensure_root_authorized(&folder.to_string_lossy());
+        log::debug!("[apex-ohos] the grant of {} resolves to {}", folder.display(), resolved.display());
+    }
+}
+
+/// Opens a URL in the browser or the mail client, and an absolute path with the
+/// program the system registered for its type. HarmonyOS has no `xdg-open`;
+/// the two ability-layer plugins ask the system instead.
+pub fn open_external(target: &str) -> bool {
+    log::info!("[apex-ohos] opening {target} outside the program");
+    let target = target.trim().to_owned();
+    if target.is_empty() {
+        return false;
+    }
+    let Some(app) = files::app() else {
+        log::warn!("[apex-ohos] the ability layer is not available; {target} is not opened");
+        return false;
+    };
+    let is_url = target.contains("://") || target.starts_with("mailto:");
+    let absolute = std::path::Path::new(&target).is_absolute();
+    if !is_url && !absolute {
+        log::warn!("[apex-ohos] {target} is neither a URL nor an absolute path");
+        return false;
+    }
+    // Off the frame's thread: the bridge answers on the UI thread, so waiting
+    // for it here would deadlock the frame (and freeze the window).
+    let spawned = std::thread::Builder::new().name("open-external".into()).spawn(move || {
+        let result = if is_url {
+            use openharmony_ability_plugin_url::UrlExt;
+            let url = target.clone();
+            files::run_future(async move { app.open_url(url).await })
+        } else {
+            use openharmony_ability_plugin_openbysys::OpenBySysExt;
+            let path = target.clone();
+            files::run_future(async move { app.open_file(path).await })
+        };
+        match result {
+            Ok(()) => log::info!("[apex-ohos] the system opened {target}"),
+            Err(e) => log::warn!("[apex-ohos] the system refused to open {target}: {e}"),
+        }
+    });
+    match spawned {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("[apex-ohos] the open thread could not start: {e}");
+            false
+        }
     }
 }
 

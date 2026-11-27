@@ -425,8 +425,10 @@ dependencies = [
  "openharmony-ability-plugin-filelaunch",
  "openharmony-ability-plugin-filepicker",
  "openharmony-ability-plugin-ime",
+ "openharmony-ability-plugin-openbysys",
  "openharmony-ability-plugin-print",
  "openharmony-ability-plugin-tts",
+ "openharmony-ability-plugin-url",
  "png",
  "qrcode",
  "raw-window-handle",
@@ -1865,12 +1867,15 @@ version = "0.36.2"
 dependencies = [
  "eframe 0.36.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "egui",
+ "egui-wgpu",
  "egui_glow",
  "glow",
  "log",
  "openharmony-ability",
  "openharmony-ability-derive",
  "openharmony-ability-plugin-ime",
+ "raw-window-handle",
+ "wgpu",
 ]
 
 [[package]]
@@ -4305,6 +4310,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openharmony-ability-plugin-openbysys"
+version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
+dependencies = [
+ "napi-derive-ohos",
+ "napi-ohos",
+ "openharmony-ability",
+]
+
+[[package]]
 name = "openharmony-ability-plugin-print"
 version = "1.0.0-beta.1"
 source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
@@ -4317,6 +4332,17 @@ dependencies = [
 
 [[package]]
 name = "openharmony-ability-plugin-tts"
+version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
+dependencies = [
+ "log",
+ "napi-derive-ohos",
+ "napi-ohos",
+ "openharmony-ability",
+]
+
+[[package]]
+name = "openharmony-ability-plugin-url"
 version = "1.0.0-beta.1"
 source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
 dependencies = [
@@ -6870,8 +6896,6 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6b7fb58561a792bc237628ba0792e332de418fefe145f13b5ed8201e6d52f58"
 dependencies = [
  "android_system_properties",
  "arrayvec",

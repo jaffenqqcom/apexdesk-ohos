@@ -29,6 +29,11 @@ eframe_upstream = { package = "eframe", version = "=0.36.2", default-features = 
 egui = { version = "0.36.2", features = ["default_fonts"] }
 egui_glow = "0.36.2"
 glow = "0.17"
+# wgpu's GLES back end draws through the same EGL surface and recognises the
+# XComponent's native window through raw-window-handle's OhosNdk handle.
+egui-wgpu = { version = "0.36.2", default-features = false }
+raw-window-handle = "0.6"
+wgpu = { version = "30", default-features = false, features = ["std", "gles", "wgsl"] }
 log = "0.4"
 openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
 openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }

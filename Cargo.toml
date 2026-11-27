@@ -53,6 +53,9 @@ opt-level = 2
 # laid out again at a new size (zoom) reuses its shaping.
 [patch.crates-io]
 epaint = { path = "vendor/epaint" }
+# The GLES back end toggles FRAMEBUFFER_SRGB per frame, a desktop-GL capability
+# that GL ES lacks; Maleoon logs two errors for it on every frame.
+wgpu-hal = { path = "vendor/wgpu-hal" }
 egui-winit = { path = "vendor/egui-winit" }
 # The clipboard in several formats at once (rich text, cells, ApexDesk's own).
 arboard = { path = "vendor/arboard" }

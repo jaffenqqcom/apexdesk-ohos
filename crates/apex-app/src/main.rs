@@ -253,6 +253,12 @@ fn options(size: Option<[f32; 2]>, renderer: eframe::Renderer, prefs: &settings:
         event_loop_builder: backend_hook(!prefs.system_frame && !scripted),
         ..Default::default()
     };
+    // [OHOS PORT BEGIN] HarmonyOS wgpu picks the card by power preference too.
+    #[cfg(target_env = "ohos")]
+    {
+        o.high_performance_gpu = prefs.gpu_high;
+    }
+    // [OHOS PORT END]
     // wgpu: the integrated graphics card unless asked otherwise (a second
     // card is slow to wake and drains the battery). WGPU_POWER_PREF wins.
     #[cfg(not(target_env = "ohos"))]
