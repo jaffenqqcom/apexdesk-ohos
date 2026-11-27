@@ -1040,6 +1040,17 @@ pub fn enabled(ui: &mut egui::Ui, on: bool, why: &str, add: impl FnOnce(&mut egu
 
 /// A small button: icon and label in one row.
 pub fn small(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, hover: &str, accent: Color32, selected: bool) -> Response {
+    small_dyn(ui, icon, label, hover, accent, selected, false)
+}
+
+/// A small button whose fill spans the whole column, the way the entries
+/// that open a submenu already draw theirs.
+pub fn small_row(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, hover: &str, accent: Color32, selected: bool) -> Response {
+    small_dyn(ui, icon, label, hover, accent, selected, true)
+}
+
+/// The body of a small button and of a menu row, one for every caller.
+fn small_dyn(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, hover: &str, accent: Color32, selected: bool, full_row: bool) -> Response {
     match style() {
         Style::Menu => {
             let (n, k) = names(label, hover);
@@ -1053,6 +1064,12 @@ pub fn small(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, hover: &str, ac
         Style::Toolstrip => {}
     }
     let (rect, g) = small_rect(ui, icon, label, false);
+    // As wide as the column, like the entries that open a submenu.
+    let rect = if full_row {
+        Rect::from_min_size(rect.min, vec2(rect.width().max(ui.available_width()), rect.height()))
+    } else {
+        rect
+    };
     let mut resp = ui.interact(rect, ui.id().with(("small", label, hover)), Sense::click());
     if register_on(ui, label, hover, icon, false, selected) {
         force_click(&mut resp);

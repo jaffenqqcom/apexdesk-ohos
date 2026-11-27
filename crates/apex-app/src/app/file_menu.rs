@@ -38,7 +38,7 @@ impl Active {
 /// A command of the menu (closes it when clicked); `keys`: its shortcut.
 fn item(ui: &mut egui::Ui, a: Color32, icon: Icon, label: &str, keys: &str) -> bool {
     let hover = if keys.is_empty() { String::new() } else { format!("{label} ({keys})") };
-    let r = toolstrip::small(ui, Some(icon), label, &hover, a, false);
+    let r = toolstrip::small_row(ui, Some(icon), label, &hover, a, false);
     if r.clicked() {
         ui.close();
     }
@@ -47,7 +47,7 @@ fn item(ui: &mut egui::Ui, a: Color32, icon: Icon, label: &str, keys: &str) -> b
 
 /// [`item`] with a tip.
 fn tip_item(ui: &mut egui::Ui, a: Color32, icon: Icon, label: &str, tip: &str) -> bool {
-    let r = toolstrip::small(ui, Some(icon), label, tip, a, false);
+    let r = toolstrip::small_row(ui, Some(icon), label, tip, a, false);
     if r.clicked() {
         ui.close();
     }
@@ -247,7 +247,7 @@ impl App {
         // Disabled, not hidden: its tip says why it can't be signed.
         let blocked = self.sign_doc_blocked();
         ui.add_enabled_ui(blocked.is_none(), |ui| {
-            let r = toolstrip::small(ui, Some(Icon::Protect), &dots("sign.doc"), "", a, false).on_disabled_hover_text(blocked.unwrap_or_default());
+            let r = toolstrip::small_row(ui, Some(Icon::Protect), &dots("sign.doc"), "", a, false).on_disabled_hover_text(blocked.unwrap_or_default());
             if r.clicked() {
                 ui.close();
                 self.open_sign_doc();
@@ -277,7 +277,7 @@ impl App {
             // Word's "Embed fonts in the file": the fonts in use go into the
             // file on the next save.
             let embed = matches!(self.tabs.get(self.active).map(|t| &t.view), Some(View::Doc(v)) if v.doc.fonts.embed);
-            let r = toolstrip::small(ui, Some(Icon::Save), tr("fonts.embed"), tr("fonts.embed_tip"), a, embed);
+            let r = toolstrip::small_row(ui, Some(Icon::Save), tr("fonts.embed"), tr("fonts.embed_tip"), a, embed);
             if r.clicked()
                 && let View::Doc(v) = &mut self.tabs[self.active].view
             {
