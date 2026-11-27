@@ -296,7 +296,7 @@ impl App {
             }
             if !self.settings.recent.is_empty() {
                 ui.add_space(16.0);
-                ui.label(RichText::new(tr("start.recent")).strong());
+                ui.label(tr("start.recent"));
                 ui.add_space(4.0);
                 let mut open = None;
                 for p in self.settings.recent.iter().take(12) {

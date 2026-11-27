@@ -397,6 +397,11 @@ const SHORTCUT_PALETTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT,
 const SHORTCUT_CAPTURE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 const SHORTCUT_FOLD_TOOLSTRIP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::CTRL, Key::F1);
 
+/// The widest the start screen's recent file rows get: they all share it,
+/// so the folder column lines up, and a wide window does not stretch them
+/// past a comfortable reading width.
+const START_RECENT_WIDTH: f32 = 560.0;
+
 impl App {
     pub fn new(cc: &eframe::CreationContext, files: Vec<PathBuf>, incoming: Option<std::sync::mpsc::Receiver<PathBuf>>, started: Instant) -> App {
         let ctx = &cc.egui_ctx;
@@ -1932,14 +1937,26 @@ impl App {
             });
             if !self.settings.recent.is_empty() {
                 ui.add_space(30.0);
-                ui.label(RichText::new(tr("start.recent")).strong());
+                ui.label(tr("start.recent"));
                 ui.add_space(6.0);
                 let mut open = None;
+                // One width for every row: the folder column then lines up
+                // down the list instead of ending wherever its name does.
+                let row_w = ui.available_width().min(START_RECENT_WIDTH);
                 for p in self.settings.recent.iter().take(8) {
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let dir = p.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-                    let text = RichText::new(format!("{name}   ")).strong();
-                    let resp = ui.add(egui::Button::new(text).right_text(RichText::new(dir).weak()).frame(false).min_size(egui::vec2(420.0, 0.0)));
+                    let dir = file_menu::recent_dir(ui, &name, &dir, row_w);
+                    let text = RichText::new(name).strong();
+                    // No fill at rest, the hover one across the whole row.
+                    let resp = ui.add(
+                        egui::Button::new(text)
+                            .right_text(RichText::new(dir).weak())
+                            .frame(true)
+                            .frame_when_inactive(false)
+                            .min_size(egui::vec2(row_w, crate::toolstrip::ROW_H))
+                            .truncate(),
+                    );
                     if resp.clicked() {
                         open = Some(p.clone());
                     }

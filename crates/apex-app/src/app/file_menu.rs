@@ -329,15 +329,27 @@ impl App {
         ui.vertical(|ui| {
             ui.set_min_width(260.0);
             ui.set_max_width(340.0);
-            ui.label(RichText::new(tr("start.recent")).strong());
+            // The same colour as the rows beside it, not the near-white strong one.
+            ui.label(tr("start.recent"));
             ui.add_space(4.0);
             if self.settings.recent.is_empty() {
                 ui.label(RichText::new(tr("toolbar.no_recent")).weak());
             }
+            let row_w = ui.available_width();
             for p in self.settings.recent.iter().take(12) {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let dir = p.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-                let r = ui.add(egui::Button::new(RichText::new(name).strong()).right_text(RichText::new(short_dir(&dir)).weak().small()).frame(false).min_size(vec2(260.0, 22.0)));
+                let dir = recent_dir(ui, &name, &dir, row_w);
+                // No fill at rest, the hover one across the whole row: a list
+                // of names, where only the entry under the pointer stands out.
+                let r = ui.add(
+                    egui::Button::new(RichText::new(name.as_str()).strong())
+                        .right_text(RichText::new(dir).weak())
+                        .frame(true)
+                        .frame_when_inactive(false)
+                        .min_size(vec2(row_w, toolstrip::ROW_H))
+                        .truncate(),
+                );
                 if r.on_hover_text(p.to_string_lossy()).clicked() {
                     open = Some(p.clone());
                     ui.close();
@@ -348,8 +360,69 @@ impl App {
     }
 }
 
-/// The end of a long folder path.
-fn short_dir(dir: &str) -> String {
-    let n = dir.chars().count();
-    if n <= 34 { dir.to_string() } else { format!("…{}", dir.chars().skip(n - 33).collect::<String>()) }
+/// How wide `text` is in `font`.
+fn text_width(ui: &egui::Ui, text: &str, font: &egui::FontId) -> f32 {
+    ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER).size().x)
+}
+
+/// The folder shown beside a recent file: as much of its tail as fits once
+/// the name and a gap of three characters have their room. The folder is
+/// what tells two files of the same name apart, so its tail is kept.
+pub(super) fn recent_dir(ui: &egui::Ui, name: &str, dir: &str, row_w: f32) -> String {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let padding = ui.spacing().button_padding.x * 2.0;
+    let gap = text_width(ui, "   ", &font);
+    // One space of slack: the frame's margin is the padding less its
+    // border, and guessing it a little small only leaves the folder that
+    // much further from the edge, while guessing it large squeezes the name.
+    let slack = text_width(ui, " ", &font);
+    let room = (row_w - padding - text_width(ui, name, &font) - gap - slack).max(0.0);
+    if text_width(ui, dir, &font) <= room {
+        return dir.to_owned();
+    }
+    let chars: Vec<char> = dir.chars().collect();
+    let head = tail_len(&chars, room, |candidate| text_width(ui, candidate, &font));
+    if head == 0 {
+        return String::new();
+    }
+    format!("…{}", chars[chars.len() - head..].iter().collect::<String>())
+}
+
+/// How many trailing characters fit in `room` behind an ellipsis.
+fn tail_len(chars: &[char], room: f32, width: impl Fn(&str) -> f32) -> usize {
+    let mut head = 0;
+    let mut tail = chars.len();
+    while head < tail {
+        let mid = (head + tail + 1) / 2;
+        let candidate: String = format!("…{}", chars[chars.len() - mid..].iter().collect::<String>());
+        if width(&candidate) <= room {
+            head = mid;
+        } else {
+            tail = mid - 1;
+        }
+    }
+    head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tail_len;
+
+    /// Ten points per character, the ellipsis included.
+    fn width(text: &str) -> f32 {
+        text.chars().count() as f32 * 10.0
+    }
+
+    #[test]
+    fn tail_len_keeps_the_longest_tail_that_fits() {
+        let chars: Vec<char> = "/home/user/docs/report.pdf".chars().collect();
+        assert_eq!(tail_len(&chars, 110.0, width), 10);
+        assert_eq!(tail_len(&chars, 10.0, width), 0);
+        assert_eq!(tail_len(&chars, 10_000.0, width), chars.len());
+    }
+
+    #[test]
+    fn tail_len_handles_an_empty_path() {
+        assert_eq!(tail_len(&[], 100.0, width), 0);
+    }
 }
