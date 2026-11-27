@@ -268,6 +268,10 @@ const IME_GRACE: Duration = Duration::from_millis(1500);
 /// refused attach would be retried every frame.
 const IME_RETRY_DELAY: Duration = Duration::from_millis(500);
 
+/// How far the system's scaled density has to move before the whole interface
+/// is resized: a smaller change is invisible and not worth a re-layout.
+const PPP_CHANGE_THRESHOLD: f32 = 0.01;
+
 struct Runner<'app> {
     native: OpenHarmonyApp,
     ctx: egui::Context,
@@ -431,12 +435,28 @@ impl<'app> Runner<'app> {
             }
             Event::ConfigChanged(config) => {
                 self.system_dark = system_dark(config.color_mode);
-                let dpi = config.screen_density as u32;
-                let ppp = if dpi == 0 { self.pixels_per_point } else { dpi as f32 / 160.0 }.max(1.0);
-                if (ppp - self.pixels_per_point).abs() > f32::EPSILON {
+                // Same source as the initial value: the scaled density folds in the system
+                // font scale, whereas Configuration.screenDensity is only a DPI bucket and
+                // drops it, which jumped the whole UI on every configuration update.
+                let scaled = self.native.scale();
+                let ppp = if scaled > 0.0 { scaled } else { self.pixels_per_point };
+                if (ppp - self.pixels_per_point).abs() > PPP_CHANGE_THRESHOLD {
+                    log::info!(
+                        "[apex-ohos] pixels per point {} -> {} (screen density {:?}, font scale {})",
+                        self.pixels_per_point,
+                        ppp,
+                        config.screen_density,
+                        config.font_size_scale
+                    );
                     self.pixels_per_point = ppp;
                     self.ctx.set_pixels_per_point(ppp);
                     self.repaint = true;
+                } else {
+                    log::debug!(
+                        "[apex-ohos] configuration update kept pixels per point at {} (font scale {})",
+                        self.pixels_per_point,
+                        config.font_size_scale
+                    );
                 }
             }
             Event::Destroy | Event::WindowDestroy => self.shutdown(),
