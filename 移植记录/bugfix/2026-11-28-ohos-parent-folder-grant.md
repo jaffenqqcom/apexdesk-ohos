@@ -45,7 +45,8 @@
 
 ## 修改文件
 
-- `crates/apex-app/src/ohos.rs`：`files::ask` 删除 `authorize_parent(p)` 及其注释；`authorize_for` 删除父目录的 `ensure_root_authorized`；两处文档注释同步改正。共 4 行新增、10 行删除。
+- `crates/apex-app/src/ohos.rs`：`files::ask` 删除 `authorize_parent(p)` 及其注释；`authorize_for` 删除父目录的 `ensure_root_authorized`；两处文档注释同步改正。
+- `crates/apex-app/src/ohos.rs`：`authorize_for` 的 info 日志改为「asked to re-activate」措辞。`ensure_root_authorized` 成功与失败都返回原路径，调用方分辨不出结果，原措辞「re-activated」在失败时与事实相反，正是它掩盖了这个问题。
 
 ## 验证
 
@@ -55,3 +56,5 @@
 - 修复前同一操作（14 个文件）实测为 14 条 persist 失败 + 28 条 activate 失败，可作为对照。
 - 重启应用后（新进程）：`file_uri` 0 条、`[apex-ohos]` 的 warn/error 0 条、无 panic / cppcrash。
 - **未验证**：保存路径（`Kind::Save`，picker 选文件夹）本轮没有重新实测。分析上目录授权由 `persist_permission(uri)` 直接给出，删除父目录那次不影响写入。
+- 日志措辞修正后再次 `./packaging/ohos/build.sh`：`Finished dev profile in 22.49s`，仍只有那 2 个既有 warning。
+- **未解决**：`ensure_root_authorized` 的返回值无法区分「不需要授权」「授权成功」「授权失败」，所以 `authorize_for` 仍无法在失败时留下 warn。要让失败可分辨，需要能力层把返回类型改成 `Option`，属另一个仓库的 API 变更，本次未做。

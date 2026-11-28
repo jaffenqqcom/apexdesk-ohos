@@ -308,7 +308,10 @@ pub fn authorize_for(path: &std::path::Path) {
     // it: turning the path back into its URI and activating that grant is what
     // makes std::fs open it again.
     let _ = openharmony_ability::ensure_root_authorized(file);
-    log::info!("[apex-ohos] re-activated the grant for {:?}", path.file_name());
+    // The call answers the path itself whether or not the grant came back, so
+    // the record says what was asked, not what happened: an open that then
+    // fails reports the truth through its own error.
+    log::info!("[apex-ohos] asked to re-activate the grant of {:?}", path.file_name());
 }
 
 pub mod files {
