@@ -819,6 +819,43 @@ pub fn user_name() -> String {
 }
 
 #[cfg(test)]
+mod zoom_tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn a_notch_moves_the_zoom_as_a_button_press_does() {
+        assert!(close(zoom_in(1.0), 1.1));
+        assert!(close(zoom_in(1.1), 1.2));
+        assert!(close(zoom_out(1.0), 0.9));
+        assert!(close(zoom_out(0.9), 0.8));
+        // Three notches are three presses, not 1.1 cubed.
+        assert!(close(zoom_stepped(1.0, 3.0), 1.3));
+        assert!(close(zoom_stepped(1.0, -2.0), 0.8));
+        assert!(close(zoom_stepped(1.0, 0.0), 1.0));
+    }
+
+    #[test]
+    fn the_zoom_stops_at_the_range() {
+        assert!(close(zoom_in(ZOOM_MAX), ZOOM_MAX));
+        assert!(close(zoom_out(ZOOM_MIN), ZOOM_MIN));
+        // A fit may leave the zoom past the range; a press must not pull it back.
+        assert!(close(zoom_in(5.0), 5.0));
+        // A fast flick asks for more steps than one turn may take.
+        assert!(close(zoom_stepped(1.0, 10.0), 1.3));
+    }
+
+    #[test]
+    fn a_zoom_between_tenths_lands_on_one() {
+        assert!(close(zoom_in(1.06), 1.2));
+        assert!(close(zoom_out(1.04), 0.9));
+    }
+}
+
+#[cfg(test)]
 mod picker_tests {
     use super::*;
 
