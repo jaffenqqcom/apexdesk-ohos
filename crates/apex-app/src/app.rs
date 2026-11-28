@@ -410,6 +410,10 @@ const TAB_OVERFLOW_W: f32 = 28.0;
 /// Space between two tabs.
 const TAB_GAP: f32 = 2.0;
 
+/// How far the menu slots are lifted so that the guillemets centre with the
+/// "+" beside them: they sit a couple of points lower in the font.
+const TAB_MENU_LIFT: f32 = 2.0;
+
 impl App {
     pub fn new(cc: &eframe::CreationContext, files: Vec<PathBuf>, incoming: Option<std::sync::mpsc::Receiver<PathBuf>>, started: Instant) -> App {
         let ctx = &cc.egui_ctx;
@@ -1748,6 +1752,18 @@ impl App {
         (first, last)
     }
 
+    /// A menu button in a slot of the tab bar. The guillemets sit lower in the
+    /// font than the "+" beside them, so the slot is lifted: their centres
+    /// then line up with it.
+    fn tab_menu_slot<R>(ui: &mut egui::Ui, symbol: &str, add: impl FnOnce(&mut egui::Ui) -> R) {
+        let lifted = ui.max_rect().translate(egui::vec2(0.0, -TAB_MENU_LIFT));
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let builder = egui::UiBuilder::new().max_rect(lifted).layout(layout);
+        ui.scope_builder(builder, |ui| {
+            crate::widgets::menu_button(ui, symbol, add);
+        });
+    }
+
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let mut close = None;
         let mut new_window = None;
@@ -1781,7 +1797,7 @@ impl App {
             let slot = TAB_OVERFLOW_W;
             ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
                 if !left_over.is_empty() {
-                    crate::widgets::menu_button(ui, "«", |ui| {
+                    Self::tab_menu_slot(ui, "«", |ui| {
                         for (id, name) in &left_over {
                             if ui.selectable_label(self.tab_index(*id) == Some(self.active), name).clicked() {
                                 picked = Some((*id, true));
@@ -1887,7 +1903,7 @@ impl App {
             .inner;
             ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
                 if !right_over.is_empty() {
-                    crate::widgets::menu_button(ui, "»", |ui| {
+                    Self::tab_menu_slot(ui, "»", |ui| {
                         for (id, name) in &right_over {
                             if ui.selectable_label(self.tab_index(*id) == Some(self.active), name).clicked() {
                                 picked = Some((*id, false));
@@ -1897,7 +1913,7 @@ impl App {
                     });
                 }
             });
-            ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(slot, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 crate::widgets::menu_button(ui, "+", |ui| {
                     if ui.button(tr("menu.new_doc")).clicked() {
                         self.new_doc();
