@@ -29,8 +29,10 @@ const MAX_SIDE: u32 = 8000;
 const MAX_PIXELS: u64 = 64_000_000;
 /// Larger files are not decoded at all (memory).
 const MAX_SOURCE_PIXELS: u64 = 400_000_000;
-/// Textures are shrunk further: screens need no more.
-const MAX_TEXTURE_SIDE: u32 = 4096;
+/// Textures are shrunk further: the widest screen this runs on shows no more
+/// than this across, and a larger texture only costs memory (four bytes a
+/// pixel, so 4096 squared is 64 MiB for one picture).
+const MAX_TEXTURE_SIDE: u32 = 3072;
 /// Pictures up to this many pixels decode on the UI thread.
 const SYNC_PIXELS: u64 = 1 << 20;
 /// Unused textures are dropped after this.

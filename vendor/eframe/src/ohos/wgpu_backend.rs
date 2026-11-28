@@ -22,6 +22,10 @@ pub struct WgpuBackend {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     renderer: egui_wgpu::Renderer,
+    /// The largest one side of a texture may be here, taken once from the
+    /// device's limits: an egui frame asks for it every time, and `Limits` is
+    /// a large struct to hand back each time.
+    max_texture_side: usize,
     /// Kept alive for the surface's lifetime: fields drop in declaration order,
     /// so these come last and the surface is released first.
     _adapter: wgpu::Adapter,
@@ -31,7 +35,7 @@ pub struct WgpuBackend {
 impl WgpuBackend {
     /// The largest one side of a texture may be on this device.
     pub fn max_texture_side(&self) -> usize {
-        self.device.limits().max_texture_dimension_2d as usize
+        self.max_texture_side
     }
 
     /// Creates the GLES device and its surface on `native_window`, the pointer
@@ -133,7 +137,8 @@ impl WgpuBackend {
             config.width,
             config.height
         );
-        Ok(Self { surface, device, queue, config, renderer, _adapter: adapter, _instance: instance })
+        let max_texture_side = device.limits().max_texture_dimension_2d as usize;
+        Ok(Self { surface, device, queue, config, renderer, max_texture_side, _adapter: adapter, _instance: instance })
     }
 
     /// Reconfigures the surface after a resize, in pixels.

@@ -12,6 +12,10 @@ use crate::i18n::tr;
 
 /// Thumbnails are drawn this wide (pixels) at most.
 pub const THUMB_PX: u32 = 160;
+/// The widest a page's texture is drawn, however wide the device allows: a
+/// texture costs four bytes a pixel, so this is where a page stops paying for
+/// detail no screen shows.
+const MAX_PAGE_PX: f32 = 8192.0;
 /// Space between pages.
 const GAP: f32 = 14.0;
 
@@ -137,6 +141,15 @@ impl PdfView {
     pub(super) fn pages_ui(&mut self, ui: &mut egui::Ui) {
         let avail = ui.available_size();
         self.view_size = avail;
+        // Ctrl+wheel zooms. The fit is given up first: it would work the zoom
+        // out from the page's width every frame and take the wheel's back.
+        if ui.rect_contains_pointer(ui.max_rect()) {
+            let steps = crate::common::wheel_zoom_steps(ui);
+            if steps != 0.0 {
+                self.fit = None;
+                self.zoom = crate::common::zoom_stepped(self.zoom, steps);
+            }
+        }
         if let Some(f) = self.fit {
             self.zoom = self.fit_zoom(f, avail);
         }
@@ -200,7 +213,10 @@ impl PdfView {
         let mut drawn = false;
         if engine::available() {
             let px = ((map.w * z * ppp) / 64.0).ceil() * 64.0;
-            let px = px.clamp(64.0, 6000.0) as u32;
+            // The device's own limit, not a guess of ours: a page wider than
+            // it is shrunk when loaded and scaled up again when painted.
+            let cap = (ctx.input(|i| i.max_texture_side) as f32).clamp(64.0, MAX_PAGE_PX);
+            let px = px.clamp(64.0, cap) as u32;
             self.want(ctx, i, px);
             if let Some(t) = self.tex.get(&i) {
                 map.paint_texture(&painter, t.handle.id());
