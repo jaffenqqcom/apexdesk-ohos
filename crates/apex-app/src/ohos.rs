@@ -297,8 +297,8 @@ pub fn stop_speech() {
 ///
 /// HarmonyOS forgets URI grants when the process ends. A file dropped on the
 /// window, or opened with this program, is granted for the file itself, and the
-/// ability layer re-activates that grant here; the folder above it is
-/// re-activated as well, for the files created inside it.
+/// ability layer re-activates that grant here. The picker grants the file only
+/// and never the directory above it, so no second grant is asked for.
 pub fn authorize_for(path: &std::path::Path) {
     let Some(file) = path.to_str() else {
         log::warn!("[apex-ohos] {path:?} is not valid UTF-8; its grant is left alone");
@@ -308,9 +308,6 @@ pub fn authorize_for(path: &std::path::Path) {
     // it: turning the path back into its URI and activating that grant is what
     // makes std::fs open it again.
     let _ = openharmony_ability::ensure_root_authorized(file);
-    if let Some(parent) = path.parent().and_then(|p| p.to_str()) {
-        let _ = openharmony_ability::ensure_root_authorized(parent);
-    }
     log::info!("[apex-ohos] re-activated the grant for {:?}", path.file_name());
 }
 
@@ -371,11 +368,8 @@ pub mod files {
                     let authorized = openharmony_ability::persist_permission(uri);
                     let path = openharmony_ability::path_from_uri(uri);
                     log::info!("[apex-ohos] picker uri={uri} persist={authorized} path={path:?}");
-                    // The file's own grant is not enough for a path-based open:
-                    // the directory holding it has to be granted as well.
-                    if let Some(p) = path.as_ref().and_then(|p| p.to_str()) {
-                        openharmony_ability::authorize_parent(p);
-                    }
+                    // The picker grants the file itself and never the directory
+                    // above it, so a path-based read needs no second grant.
                     path
                 }).collect::<Vec<_>>(),
                 Err(e) => {
