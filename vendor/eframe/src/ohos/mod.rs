@@ -647,6 +647,17 @@ impl<'app> Runner<'app> {
         self.gl = None;
     }
 
+    /// The largest one side of a texture may be, as the back end drawing the
+    /// window reports it. egui assumes 2048 until told otherwise, and every
+    /// texture above that is shrunk when loaded and then scaled up again when
+    /// painted: a PDF page drawn at the zoom shown came out blurry.
+    fn max_texture_side(&self) -> Option<usize> {
+        if let Some(wgpu) = &self.wgpu {
+            return Some(wgpu.max_texture_side());
+        }
+        self.painter.as_ref().map(|painter| painter.max_texture_side())
+    }
+
     fn run_frame(&mut self) {
         if self.wgpu.is_none() && (self.painter.is_none() || self.glow.is_none()) {
             return;
@@ -665,6 +676,7 @@ impl<'app> Runner<'app> {
             focused: true,
             system_theme: self.system_dark.map(|dark| if dark { egui::Theme::Dark } else { egui::Theme::Light }),
             events: std::mem::take(&mut self.events),
+            max_texture_side: self.max_texture_side(),
             ..Default::default()
         };
         if let Ok(mut queue) = DROPPED.lock() {

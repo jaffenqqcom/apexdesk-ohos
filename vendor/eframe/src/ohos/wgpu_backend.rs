@@ -29,6 +29,11 @@ pub struct WgpuBackend {
 }
 
 impl WgpuBackend {
+    /// The largest one side of a texture may be on this device.
+    pub fn max_texture_side(&self) -> usize {
+        self.device.limits().max_texture_dimension_2d as usize
+    }
+
     /// Creates the GLES device and its surface on `native_window`, the pointer
     /// the ability layer carries inside `RawWindow`.
     pub fn new(
