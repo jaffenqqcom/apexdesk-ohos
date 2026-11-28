@@ -1486,11 +1486,14 @@ impl SheetView {
         if !self.notes_busy() && self.print.setup.is_none() && ui.memory(|m| m.allows_interaction(ui.layer_id())) && (resp.has_focus() || (self.paste_expected && ui.memory(|m| m.focused().is_none_or(|f| f == id)))) {
             self.keyboard(ui, &g);
         }
-        // Wheel scrolling and ctrl+wheel zoom.
+        // Wheel scrolling and ctrl+wheel zoom, a step a notch as in the other
+        // views: egui's smoothed zoom delta moves this wheel far too much
+        // (one notch was about two thirds).
         if resp.hovered() {
-            let (delta, zoom) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
-            if zoom != 1.0 {
-                self.zoom = (self.zoom * zoom).clamp(0.25, 4.0);
+            let delta = ui.input(|i| i.smooth_scroll_delta);
+            let steps = crate::common::wheel_zoom_steps(ui);
+            if steps != 0.0 {
+                self.zoom = crate::common::zoom_stepped(self.zoom, steps);
             } else if delta != Vec2::ZERO {
                 self.scroll = (self.scroll - delta / g.z).max(Vec2::ZERO);
             }

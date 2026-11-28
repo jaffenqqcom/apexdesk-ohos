@@ -83,6 +83,83 @@ pub struct Shell {
 
 // --- toolstrip groups both views have ---------------------------------------------------
 
+/// Ctrl+wheel notches, one step each, taken from the wheel events themselves.
+///
+/// `InputState::zoom_delta` is smoothed over many frames: a view that lays
+/// itself out again on every change of zoom would redo that work dozens of
+/// times per notch, which on a long document is slow enough to hang.
+///
+/// A fast flick sends a wheel event every frame, and laying a document out or
+/// measuring a sheet sixty times a second is what made zooming stutter. The
+/// steps are therefore collected and handed over at most once per
+/// [`WHEEL_ZOOM_GAP`]: the first notch still lands on its own frame, and the
+/// rest arrive together some fifteen times a second.
+pub fn wheel_zoom_steps(ui: &egui::Ui) -> f32 {
+    /// Seconds between two zooms taken from the wheel.
+    const WHEEL_ZOOM_GAP: f64 = 0.06;
+    let notches: f32 = ui.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::MouseWheel { delta, modifiers, .. } if modifiers.command && delta.y != 0.0 => Some(delta.y.signum()),
+                _ => None,
+            })
+            .sum()
+    });
+    let id = ui.id().with("wheel_zoom");
+    let now = ui.input(|input| input.time);
+    let (pending, last): (f32, f64) = ui.ctx().data(|data| data.get_temp(id).unwrap_or((0.0, 0.0)));
+    let pending = pending + notches;
+    // Nothing held and nothing new: an idle frame costs one lookup.
+    if pending == 0.0 {
+        return 0.0;
+    }
+    let waited = now - last;
+    if waited < WHEEL_ZOOM_GAP {
+        ui.ctx().data_mut(|data| data.insert_temp(id, (pending, last)));
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_ZOOM_GAP - waited));
+        return 0.0;
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(id, (0.0, now)));
+    pending.clamp(-3.0, 3.0)
+}
+
+/// The zoom the buttons stop at, and the range the wheel keeps to.
+pub const ZOOM_MIN: f32 = 0.25;
+pub const ZOOM_MAX: f32 = 4.0;
+
+/// One press of a zoom-in button: a tenth up from the zoom rounded to a tenth,
+/// never past [`ZOOM_MAX`]. A zoom already past it (`Fit` may go further) is
+/// left alone rather than pulled back.
+pub fn zoom_in(zoom: f32) -> f32 {
+    if zoom >= ZOOM_MAX {
+        return zoom;
+    }
+    ((zoom * 10.0).round() / 10.0 + 0.1).min(ZOOM_MAX)
+}
+
+/// One press of a zoom-out button: a tenth down, never below [`ZOOM_MIN`].
+pub fn zoom_out(zoom: f32) -> f32 {
+    if zoom <= ZOOM_MIN {
+        return zoom;
+    }
+    ((zoom * 10.0).round() / 10.0 - 0.1).max(ZOOM_MIN)
+}
+
+/// `steps` presses of the zoom buttons in one go, through the same two
+/// functions the buttons call, so a wheel notch and a press land on the same
+/// zoom.
+pub fn zoom_stepped(zoom: f32, steps: f32) -> f32 {
+    let presses = steps.abs().min(3.0).round() as usize;
+    let up = steps > 0.0;
+    let mut z = zoom;
+    for _ in 0..presses {
+        z = if up { zoom_in(z) } else { zoom_out(z) };
+    }
+    z
+}
+
 /// The Zoom group: zoom, 100 % and zoom in/out.
 pub fn zoom_group(ui: &mut egui::Ui, zoom: &mut f32, accent: egui::Color32) {
     zoom_group_with(ui, zoom, accent, true);
@@ -108,10 +185,10 @@ pub fn zoom_group_with(ui: &mut egui::Ui, zoom: &mut f32, accent: egui::Color32,
     }
     toolstrip::column(ui, |ui| {
         if toolstrip::small(ui, Some(Icon::ZoomIn), tr("menu.zoom_in"), &tip(ui, tr("menu.zoom_in"), egui::Key::Plus), accent, false).clicked() {
-            *zoom = ((*zoom * 10.0).round() / 10.0 + 0.1).min(4.0);
+            *zoom = zoom_in(*zoom);
         }
         if toolstrip::small(ui, Some(Icon::ZoomOut), tr("menu.zoom_out"), &tip(ui, tr("menu.zoom_out"), egui::Key::Minus), accent, false).clicked() {
-            *zoom = ((*zoom * 10.0).round() / 10.0 - 0.1).max(0.25);
+            *zoom = zoom_out(*zoom);
         }
     });
 }
@@ -553,7 +630,7 @@ pub fn zoom_control(ui: &mut egui::Ui, zoom: &mut f32, doc: bool) -> Option<Fit>
     let mut fit = None;
     // Right-to-left layout: items appear in reverse order.
     if ui.add(egui::Button::new("+").frame(false)).on_hover_text(tr("menu.zoom_in")).clicked() {
-        *zoom = ((*zoom * 10.0).round() / 10.0 + 0.1).min(4.0);
+        *zoom = zoom_in(*zoom);
     }
     let mut pct = *zoom * 100.0;
     let slider = egui::Slider::new(&mut pct, 25.0..=400.0).show_value(false).logarithmic(true);
@@ -563,7 +640,7 @@ pub fn zoom_control(ui: &mut egui::Ui, zoom: &mut f32, doc: bool) -> Option<Fit>
         *zoom = if (pct - 100.0).abs() < 4.0 { 1.0 } else { pct / 100.0 };
     }
     if ui.add(egui::Button::new("−").frame(false)).on_hover_text(tr("menu.zoom_out")).clicked() {
-        *zoom = ((*zoom * 10.0).round() / 10.0 - 0.1).max(0.25);
+        *zoom = zoom_out(*zoom);
     }
     let label = ui.add(egui::Button::new(format!("{:.0}%", *zoom * 100.0)).frame(false)).on_hover_text(tr("toolbar.zoom"));
     egui::Popup::menu(&label).show(|ui| {

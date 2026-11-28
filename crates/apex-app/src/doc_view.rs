@@ -2579,6 +2579,16 @@ impl DocView {
         if active && let Some(fit) = self.fit.take() {
             self.zoom = self.fit_zoom(fit, ui.available_size());
         }
+        // Ctrl+wheel zooms, as it does over a sheet. Taken from the wheel
+        // events and not `zoom_delta`: the document is laid out again for
+        // every change of zoom, and `zoom_delta` arrives a little at a time
+        // over many frames.
+        if active && ui.rect_contains_pointer(ui.max_rect()) {
+            let steps = crate::common::wheel_zoom_steps(ui);
+            if steps != 0.0 {
+                self.zoom = crate::common::zoom_stepped(self.zoom, steps);
+            }
+        }
         self.update_layout(ui);
         self.refresh_comments();
         let bg = theme::workspace_bg(ui.visuals());

@@ -687,6 +687,15 @@ impl SlidesView {
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
         let avail = ui.available_rect_before_wrap();
+        // Ctrl+wheel zooms. The fit is given up first: it would work the zoom
+        // out from the window every frame and take the wheel's back.
+        if ui.rect_contains_pointer(ui.max_rect()) {
+            let steps = common::wheel_zoom_steps(ui);
+            if steps != 0.0 {
+                self.fit = false;
+                self.zoom = common::zoom_stepped(self.zoom, steps);
+            }
+        }
         if self.fit {
             let k = ((avail.width() - 48.0) / (self.pres.width * PX_PT)).min((avail.height() - 48.0) / (self.pres.height * PX_PT));
             self.zoom = k.clamp(0.05, 4.0);

@@ -639,9 +639,12 @@ impl SheetView {
         // Wheel: rows scroll with the grid; Shift or a sideways wheel
         // scrolls the dates; Ctrl changes the time unit.
         if resp.hovered() {
-            let (delta, zoom, shift) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift));
-            if zoom != 1.0 {
-                let s = self.plan.scale.step(if zoom > 1.0 { -1 } else { 1 });
+            let (delta, shift) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.shift));
+            // A step a notch: the smoothed zoom delta held for several frames,
+            // stepping the unit on every one of them.
+            let steps = crate::common::wheel_zoom_steps(ui);
+            if steps != 0.0 {
+                let s = self.plan.scale.step(if steps > 0.0 { -1 } else { 1 });
                 if s != self.plan.scale {
                     // Keep the day under the pointer in place.
                     let at_x = resp.hover_pos().map_or(ax.x0, |p| p.x);
