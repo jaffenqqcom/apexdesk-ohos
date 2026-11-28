@@ -21,5 +21,13 @@ for arg in "$@"; do
     esac
 done
 
+# Keep the checkout path out of the binary's panic locations and debug info.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/src"
+if [ "$EXTRA" = "--release" ]; then
+    # hicodeer does the same: codegen-units=1 is what the profile asks for, but
+    # this machine runs out of memory on it, and 16 makes the binary larger.
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=2
+fi
+
 # shellcheck disable=SC2086
 cargo build --offline -p apex-ohos --target aarch64-unknown-linux-ohos $EXTRA
