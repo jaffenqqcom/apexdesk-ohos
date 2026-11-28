@@ -213,6 +213,18 @@ impl App {
     }
 }
 
+/// What a tab draws besides its name: the frame's padding, the badge, the
+/// gaps between them and the close button's own padding.
+const TAB_CHROME_W: f32 = 46.0;
+
+/// How wide a tab is drawn, from its name. Used to decide how many of them
+/// fit in the bar; the little room to spare keeps the last one whole.
+pub(super) fn tab_width(ui: &egui::Ui, name: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.to_owned(), font, egui::Color32::PLACEHOLDER).size().x);
+    text + TAB_CHROME_W
+}
+
 #[cfg(test)]
 mod tests {
     use apex_fs::PathExt;
@@ -283,3 +295,4 @@ mod tests {
         let _ = apex_fs::remove_dir_all(&dir);
     }
 }
+

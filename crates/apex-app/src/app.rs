@@ -402,6 +402,14 @@ const SHORTCUT_FOLD_TOOLSTRIP: KeyboardShortcut = KeyboardShortcut::new(Modifier
 /// past a comfortable reading width.
 const START_RECENT_WIDTH: f32 = 560.0;
 
+/// The width of each fixed slot at the ends of the tab bar: the two menus
+/// and the "+" button. A slot keeps its place whether or not it holds a
+/// button, so the bar is the same length however many tabs are open.
+const TAB_OVERFLOW_W: f32 = 28.0;
+
+/// Space between two tabs.
+const TAB_GAP: f32 = 2.0;
+
 impl App {
     pub fn new(cc: &eframe::CreationContext, files: Vec<PathBuf>, incoming: Option<std::sync::mpsc::Receiver<PathBuf>>, started: Instant) -> App {
         let ctx = &cc.egui_ctx;
@@ -1681,6 +1689,65 @@ impl App {
         }
     }
 
+    /// The run of tabs to show: as many as the room takes, and the rest in the
+    /// menus at the ends. The run kept from the last frame stays where it is
+    /// while it still holds the active tab, so that a tab picked in the bar
+    /// does not make the others jump.
+    ///
+    /// `side` is the menu the active tab was picked from last frame. The run
+    /// then slides so that the picked tab sits next to that menu, and fills
+    /// the room from there: picking the second tab of the left menu puts it
+    /// first and pushes as many tabs off the right end.
+    fn tab_range(widths: &[f32], active: usize, room: f32, gap: f32, saved: Option<(usize, usize)>, side: Option<bool>) -> (usize, usize) {
+        let n = widths.len();
+        if n == 0 {
+            return (0, 0);
+        }
+        let span = |first: usize, last: usize| widths[first..=last].iter().sum::<f32>() + gap * (last - first) as f32;
+        if let Some(from_left) = side {
+            let mut first = active;
+            let mut last = active;
+            if from_left {
+                while last + 1 < n && span(first, last + 1) <= room {
+                    last += 1;
+                }
+            } else {
+                while first > 0 && span(first - 1, last) <= room {
+                    first -= 1;
+                }
+            }
+            return (first, last);
+        }
+        let (mut first, mut last) = match saved {
+            Some((f, l)) if f <= l && l < n && f <= active && active <= l => (f, l),
+            _ => (active, active),
+        };
+        // Too wide for the room: drop the end farther from the active tab.
+        while first < last && span(first, last) > room {
+            if active - first >= last - active {
+                first += 1;
+            } else {
+                last -= 1;
+            }
+        }
+        // Take in whatever still fits on either side.
+        loop {
+            let mut grew = false;
+            if first > 0 && span(first - 1, last) <= room {
+                first -= 1;
+                grew = true;
+            }
+            if last + 1 < n && span(first, last + 1) <= room {
+                last += 1;
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+        }
+        (first, last)
+    }
+
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let mut close = None;
         let mut new_window = None;
@@ -1691,105 +1758,194 @@ impl App {
         let mut rename = None;
         // The name being typed: confirmed, cancelled or still typed.
         let mut renamed: Option<Option<String>> = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, t) in self.tabs.iter().enumerate() {
-                let selected = i == self.active;
-                let (badge, color) = t.view.badge();
-                let frame = egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .corner_radius(egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 })
-                    .fill(if selected { ui.visuals().extreme_bg_color } else { Color32::TRANSPARENT });
-                let mut cross = egui::Rect::NOTHING;
-                let modified = self.tab_modified(i);
-                let editing = self.tab_rename.as_mut().filter(|r| r.0 == t.id).map(|r| &mut r.1);
-                let resp = frame
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                            icons::paint(ui.painter(), r, badge, color);
-                            if let Some(text) = editing {
-                                renamed = tab_ops::rename_field(ui, text);
-                            } else {
-                                let mut name = t.name();
-                                if modified {
-                                    name.push_str(" •");
-                                }
-                                ui.add(egui::Label::new(if selected { RichText::new(name).strong() } else { RichText::new(name) }).selectable(false));
+        // The tabs out of sight on either side, as of the last frame: the
+        // buttons listing them have to be drawn before this frame's tabs
+        // are laid out.
+        let left_id = egui::Id::new("tab_bar_left_over");
+        let right_id = egui::Id::new("tab_bar_right_over");
+        let left_over: Vec<(u64, String)> = ui.ctx().data(|d| d.get_temp(left_id)).unwrap_or_default();
+        let right_over: Vec<(u64, String)> = ui.ctx().data(|d| d.get_temp(right_id)).unwrap_or_default();
+        // The tab picked from a menu, and whether it came from the left one:
+        // the run is laid out from that, on the frame after the pick.
+        let mut picked: Option<(u64, bool)> = None;
+        // The run of tabs on show, kept from frame to frame: moving it only
+        // when the active tab is not in it is what keeps the bar still.
+        let range_id = egui::Id::new("tab_bar_range");
+        // Which menu the tab picked last frame came from: the run slides from
+        // that side, rather than being guessed from where the tab sits.
+        let side_id = egui::Id::new("tab_bar_pick_side");
+        let run: (usize, usize) = ui.horizontal(|ui| {
+            // The two menus and the "+" button keep a slot of their own, so
+            // that the bar is the same length and they stay put whatever the
+            // tabs are.
+            let slot = TAB_OVERFLOW_W;
+            ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
+                if !left_over.is_empty() {
+                    crate::widgets::menu_button(ui, "«", |ui| {
+                        for (id, name) in &left_over {
+                            if ui.selectable_label(self.tab_index(*id) == Some(self.active), name).clicked() {
+                                picked = Some((*id, true));
+                                ui.close();
                             }
-                            // The tab's own click area is registered on top of this
-                            // button, so the click is resolved below by position.
-                            cross = ui.add(egui::Button::new("×").frame(false).small()).on_hover_text(tr("tab.close")).rect;
-                        });
-                    })
-                    .response;
-                // While renamed, the name field takes the clicks.
-                let editing = self.tab_rename.as_ref().is_some_and(|r| r.0 == t.id);
-                let sense = if editing { egui::Sense::hover() } else { egui::Sense::click_and_drag() };
-                let resp = ui.interact(resp.rect, ui.id().with(("tab", t.id)), sense);
-                rects.push(resp.rect);
-                crate::widgets::name(&resp, egui::WidgetType::SelectableLabel, &t.name(), Some(selected));
-                if resp.drag_started() {
-                    dragged = Some(t.id);
-                }
-                let movable = self.can_move_out(i);
-                resp.context_menu(|ui| {
-                    if ui.add_enabled(self.can_rename(i), egui::Button::new(format!("{}…", tr("tab.rename")))).clicked() {
-                        rename = Some(i);
-                        ui.close();
-                    }
-                    let r = ui.add_enabled(movable, egui::Button::new(tr("tab.new_window")));
-                    let r = if movable { r } else { r.on_disabled_hover_text(tr("tab.new_window_here")) };
-                    if r.clicked() {
-                        new_window = Some(i);
-                        ui.close();
-                    }
-                    if ui.button(tr("tab.close")).clicked() {
-                        close = Some(i);
-                        ui.close();
-                    }
-                });
-                let on_cross = resp.interact_pointer_pos().is_some_and(|p| cross.contains(p));
-                if resp.clicked() && on_cross {
-                    close = Some(i);
-                } else if resp.clicked() {
-                    self.active = i;
-                }
-                if resp.middle_clicked() {
-                    close = Some(i);
-                }
-                if resp.double_clicked() && !on_cross {
-                    rename = Some(i);
-                }
-                if let Some(p) = &t.path {
-                    resp.on_hover_text(p.to_string_lossy());
-                }
-            }
-            crate::widgets::menu_button(ui, "+", |ui| {
-                if ui.button(tr("menu.new_doc")).clicked() {
-                    self.new_doc();
-                    ui.close();
-                }
-                if ui.button(tr("menu.new_sheet")).clicked() {
-                    self.new_sheet();
-                    ui.close();
-                }
-                if ui.button(tr("menu.new_slides")).clicked() {
-                    self.new_slides();
-                    ui.close();
-                }
-                // Android leaves the database tab out.
-                #[cfg(not(target_os = "android"))]
-                if ui.button(format!("{}…", tr("menu.new_database"))).on_hover_text(tr("db.new_database_tip")).clicked() {
-                    ui.close();
-                    self.new_database();
-                }
-                if ui.button(format!("{}…", tr("menu.new_notebook"))).on_hover_text(tr("nb.new_notebook_tip")).clicked() {
-                    ui.close();
-                    self.new_notebook();
+                        }
+                    });
                 }
             });
-        });
+            let saved: Option<(usize, usize)> = ui.ctx().data(|d| d.get_temp(range_id));
+            let widths: Vec<f32> = self.tabs.iter().map(|t| tab_ops::tab_width(ui, &t.name())).collect();
+            // The two slots that follow take their own width plus the gap
+            // before each; leaving those out made the bar wider than its
+            // parent and pushed them out of sight.
+            let outer_gap = ui.spacing().item_spacing.x;
+            let strip_w = (ui.available_width() - 2.0 * (slot + outer_gap)).max(0.0);
+            let laid_out = ui.allocate_ui(egui::vec2(strip_w, 28.0), |ui| {
+                ui.spacing_mut().item_spacing.x = TAB_GAP;
+                let room = ui.available_width();
+                let gap = TAB_GAP;
+                let active = self.active.min(self.tabs.len().saturating_sub(1));
+                let side: Option<bool> = ui.ctx().data(|d| d.get_temp(side_id));
+                let (run_first, run_last) = Self::tab_range(&widths, active, room, gap, saved, side);
+                if side.is_some() {
+                    ui.ctx().data_mut(|d| d.remove::<bool>(side_id));
+                }
+                let end = if self.tabs.is_empty() { 0 } else { run_last + 1 };
+                for i in run_first..end {
+                    let t = &self.tabs[i];
+                    let selected = i == self.active;
+                    let (badge, color) = t.view.badge();
+                    let frame = egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .corner_radius(egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 })
+                        .fill(if selected { ui.visuals().extreme_bg_color } else { Color32::TRANSPARENT });
+                    let mut cross = egui::Rect::NOTHING;
+                    let modified = self.tab_modified(i);
+                    let editing = self.tab_rename.as_mut().filter(|r| r.0 == t.id).map(|r| &mut r.1);
+                    let resp = frame
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                                icons::paint(ui.painter(), r, badge, color);
+                                if let Some(text) = editing {
+                                    renamed = tab_ops::rename_field(ui, text);
+                                } else {
+                                    let mut name = t.name();
+                                    if modified {
+                                        name.push_str(" •");
+                                    }
+                                    ui.add(egui::Label::new(if selected { RichText::new(name).strong() } else { RichText::new(name) }).selectable(false));
+                                }
+                                // The tab's own click area is registered on top of this
+                                // button, so the click is resolved below by position.
+                                cross = ui.add(egui::Button::new("×").frame(false).small()).on_hover_text(tr("tab.close")).rect;
+                            });
+                        })
+                        .response;
+                    // While renamed, the name field takes the clicks.
+                    let editing = self.tab_rename.as_ref().is_some_and(|r| r.0 == t.id);
+                    let sense = if editing { egui::Sense::hover() } else { egui::Sense::click_and_drag() };
+                    let resp = ui.interact(resp.rect, ui.id().with(("tab", t.id)), sense);
+                    rects.push(resp.rect);
+                    crate::widgets::name(&resp, egui::WidgetType::SelectableLabel, &t.name(), Some(selected));
+                    if resp.drag_started() {
+                        dragged = Some(t.id);
+                    }
+                    let movable = self.can_move_out(i);
+                    resp.context_menu(|ui| {
+                        if ui.add_enabled(self.can_rename(i), egui::Button::new(format!("{}…", tr("tab.rename")))).clicked() {
+                            rename = Some(i);
+                            ui.close();
+                        }
+                        let r = ui.add_enabled(movable, egui::Button::new(tr("tab.new_window")));
+                        let r = if movable { r } else { r.on_disabled_hover_text(tr("tab.new_window_here")) };
+                        if r.clicked() {
+                            new_window = Some(i);
+                            ui.close();
+                        }
+                        if ui.button(tr("tab.close")).clicked() {
+                            close = Some(i);
+                            ui.close();
+                        }
+                    });
+                    let on_cross = resp.interact_pointer_pos().is_some_and(|p| cross.contains(p));
+                    if resp.clicked() && on_cross {
+                        close = Some(i);
+                    } else if resp.clicked() {
+                        self.active = i;
+                    }
+                    if resp.middle_clicked() {
+                        close = Some(i);
+                    }
+                    if resp.double_clicked() && !on_cross {
+                        rename = Some(i);
+                    }
+                    if let Some(p) = &t.path {
+                        resp.on_hover_text(p.to_string_lossy());
+                    }
+                }
+                (run_first, run_last)
+            })
+            .inner;
+            ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
+                if !right_over.is_empty() {
+                    crate::widgets::menu_button(ui, "»", |ui| {
+                        for (id, name) in &right_over {
+                            if ui.selectable_label(self.tab_index(*id) == Some(self.active), name).clicked() {
+                                picked = Some((*id, false));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            });
+            ui.allocate_ui(egui::vec2(slot, 28.0), |ui| {
+                crate::widgets::menu_button(ui, "+", |ui| {
+                    if ui.button(tr("menu.new_doc")).clicked() {
+                        self.new_doc();
+                        ui.close();
+                    }
+                    if ui.button(tr("menu.new_sheet")).clicked() {
+                        self.new_sheet();
+                        ui.close();
+                    }
+                    if ui.button(tr("menu.new_slides")).clicked() {
+                        self.new_slides();
+                        ui.close();
+                    }
+                    // Android leaves the database tab out.
+                    #[cfg(not(target_os = "android"))]
+                    if ui.button(format!("{}…", tr("menu.new_database"))).on_hover_text(tr("db.new_database_tip")).clicked() {
+                        ui.close();
+                        self.new_database();
+                    }
+                    if ui.button(format!("{}…", tr("menu.new_notebook"))).on_hover_text(tr("nb.new_notebook_tip")).clicked() {
+                        ui.close();
+                        self.new_notebook();
+                    }
+                });
+            });
+            // What is out of sight on either side, for the buttons next frame.
+            let after = (laid_out.1 + 1).min(self.tabs.len());
+            // The left menu reads from the tab nearest the bar outwards, so
+            // the one just scrolled off is its first entry.
+            let left: Vec<(u64, String)> = self.tabs[..laid_out.0.min(self.tabs.len())].iter().rev().map(|t| (t.id, t.name())).collect();
+            let right: Vec<(u64, String)> = self.tabs[after..].iter().map(|t| (t.id, t.name())).collect();
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(left_id, left);
+                d.insert_temp(right_id, right);
+                d.insert_temp(range_id, laid_out);
+            });
+            laid_out
+        })
+        .inner;
+        let (first, _) = if self.tabs.is_empty() { (0, 0) } else { run };
+        if let Some((id, from_left)) = picked {
+            if let Some(i) = self.tab_index(id) {
+                self.active = i;
+            }
+            // For the next frame: this frame's run was laid out before the
+            // pick, and clearing it before it is read loses the direction.
+            ui.ctx().data_mut(|d| d.insert_temp(side_id, from_left));
+        }
         match renamed {
             Some(Some(name)) => {
                 if let Some(i) = self.tab_rename.take().and_then(|r| self.tab_index(r.0)) {
@@ -1813,7 +1969,7 @@ impl App {
             let seen_id = drag_id.with("pos");
             let pos = pos.or_else(|| ui.ctx().data(|d| d.get_temp::<egui::Pos2>(seen_id)));
             let x = pos.map(|p| p.x);
-            let to = x.map_or(from, |x| rects.iter().filter(|r| r.center().x < x).count());
+            let to = x.map_or(from, |x| first + rects.iter().filter(|r| r.center().x < x).count());
             let bar = rects.iter().fold(Rect::NOTHING, |a, r| a.union(*r));
             // (A window of its own is a new process: not on Android or the web.)
             let windows = cfg!(not(any(target_os = "android", target_arch = "wasm32")));
@@ -1825,7 +1981,7 @@ impl App {
                 if out {
                     tab_ops::paint_torn_tab(ui, pos.unwrap_or_default(), &self.tabs[from].name());
                 } else if to != from && to != from + 1 {
-                    let lx = rects.get(to).map_or_else(|| rects.last().map_or(0.0, |r| r.max.x + 1.0), |r| r.min.x - 1.0);
+                    let lx = rects.get(to.saturating_sub(first)).map_or_else(|| rects.last().map_or(0.0, |r| r.max.x + 1.0), |r| r.min.x - 1.0);
                     let y = rects.first().map_or(egui::Rangef::new(0.0, 0.0), |r| r.y_range());
                     ui.painter().vline(lx, y, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color));
                 }
@@ -3046,5 +3202,49 @@ fn drop_overlay(ctx: &egui::Context) {
     if !names.is_empty() {
         let list = if names.len() > 3 { format!("{}, … (+{})", names[..3].join(", "), names.len() - 3) } else { names.join(", ") };
         p.text(frame.center() + egui::vec2(0.0, 20.0), egui::Align2::CENTER_CENTER, list, egui::FontId::proportional(15.0), Color32::from_gray(210));
+    }
+}
+
+#[cfg(test)]
+mod tab_bar_range_tests {
+    use super::App;
+
+    /// A tab of 100 points and a gap of 2, so that four of them take 406.
+    const W: f32 = 100.0;
+    const GAP: f32 = 2.0;
+    const FOUR: f32 = 4.0 * W + 3.0 * GAP;
+
+    fn eight() -> Vec<f32> {
+        vec![W; 8]
+    }
+
+    #[test]
+    fn as_many_as_fit_and_the_rest_in_the_menus() {
+        let (first, last) = App::tab_range(&eight(), 7, FOUR, GAP, None, None);
+        assert_eq!((first, last), (4, 7));
+    }
+
+    #[test]
+    fn all_of_them_when_they_fit() {
+        let (first, last) = App::tab_range(&[W; 3], 1, 10_000.0, GAP, None, None);
+        assert_eq!((first, last), (0, 2));
+    }
+
+    #[test]
+    fn the_run_stays_while_the_active_tab_is_in_it() {
+        let (first, last) = App::tab_range(&eight(), 5, FOUR, GAP, Some((4, 7)), None);
+        assert_eq!((first, last), (4, 7));
+    }
+
+    #[test]
+    fn a_tab_from_the_left_menu_comes_first() {
+        let (first, last) = App::tab_range(&eight(), 2, FOUR, GAP, Some((4, 7)), Some(true));
+        assert_eq!((first, last), (2, 5));
+    }
+
+    #[test]
+    fn a_tab_from_the_right_menu_comes_last() {
+        let (first, last) = App::tab_range(&eight(), 6, FOUR, GAP, Some((0, 3)), Some(false));
+        assert_eq!((first, last), (3, 6));
     }
 }
