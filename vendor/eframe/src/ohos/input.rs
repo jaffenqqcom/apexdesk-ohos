@@ -41,7 +41,13 @@ fn modulate(modifiers: &mut Modifiers, bits: u64) {
 }
 
 fn mouse(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos2>, m: &MouseEventData, ppp: f32) {
-    modulate(modifiers, m.modifiers);
+    // A mouse event carries the modifier state as a snapshot, but zero means
+    // either "nothing held" or "the device did not say", and clearing on the
+    // second would drop a Ctrl the keyboard reported. Key events remain the
+    // authority for nothing being held: their key-up clears it.
+    if m.modifiers != 0 {
+        modulate(modifiers, m.modifiers);
+    }
     // The device reports the surface's pixels; egui works in points.
     let pos = Pos2::new(m.x / ppp, m.y / ppp);
     *pointer = Some(pos);
@@ -110,8 +116,10 @@ fn axis(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos
 fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
     let pressed = matches!(k.action, Action::Down);
     let Some(egui_key) = key_of(k.code) else { return };
-    // egui tracks the modifier keys itself from the key events; the state the
-    // device reports is what the next event will carry.
+    // egui takes the modifier state only from `ModifiersChanged`; a key event
+    // carries it but does not update it. Without this, Ctrl+click never sees
+    // the command key and every `i.modifiers.command` test fails.
+    let was = *modifiers;
     match egui_key {
         Key::ControlLeft | Key::ControlRight => {
             modifiers.ctrl = pressed;
@@ -121,6 +129,9 @@ fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
         Key::AltLeft | Key::AltRight => modifiers.alt = pressed,
         Key::SuperLeft | Key::SuperRight => modifiers.command = pressed,
         _ => {}
+    }
+    if *modifiers != was {
+        events.push(E::ModifiersChanged(*modifiers));
     }
     events.push(E::Key { key: egui_key, physical_key: None, pressed, repeat: false, modifiers: *modifiers });
     if pressed {
