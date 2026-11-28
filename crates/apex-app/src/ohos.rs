@@ -28,6 +28,11 @@ fn openharmony_app(app: OpenHarmonyApp) {
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_ime::ImeBridgePlugin) {
         log::warn!("[apex-ohos] the IME plugin could not be registered: {e}");
     }
+    // The pointer's shape: egui names the icon it wants, and the back end asks
+    // the system for the matching style.
+    if let Err(e) = app.register_plugin(openharmony_ability_plugin_cursor::CursorBridgePlugin) {
+        log::warn!("[apex-ohos] the cursor plugin could not be registered: {e}");
+    }
     // The system's open, save and folder dialogs, which File > Open and Save use.
     if let Err(e) = app.register_plugin(openharmony_ability_plugin_filepicker::FilePickerBridgePlugin) {
         log::warn!("[apex-ohos] the file picker could not be registered: {e}");

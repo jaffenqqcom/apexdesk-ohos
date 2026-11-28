@@ -20,6 +20,7 @@ use egui_glow::ShaderVersion;
 use wgpu_backend::WgpuBackend;
 use glow::HasContext as _;
 use openharmony_ability::{Event, OpenHarmonyApp};
+use openharmony_ability_plugin_cursor::CursorExt as _;
 use openharmony_ability_plugin_ime::{ImeClient, ImeExt};
 
 pub use egui;
@@ -367,6 +368,9 @@ struct Runner<'app> {
     system_dark: Option<bool>,
     /// Whether the ability's window is maximized, as the title bar shows it.
     maximized: bool,
+    /// The pointer style last handed to the system, so a frame that does not
+    /// change it costs no system call.
+    cursor_style: Option<i32>,
 }
 
 /// Files dropped on the window (or handed to it by "Open with"), waiting for
@@ -443,6 +447,7 @@ impl<'app> Runner<'app> {
             ime_shown: false,
             ime_lost: None,
             ime_rect: None,
+            cursor_style: None,
             ime_attach_refused: Arc::new(AtomicBool::new(false)),
             ime_retry_at: None,
             window_focused: true,
@@ -701,6 +706,17 @@ impl<'app> Runner<'app> {
             app.logic(ui.ctx(), &mut frame);
             app.ui(ui, &mut frame);
         });
+
+        // The pointer's shape: egui only names the icon it wants, the back
+        // end has to tell the system. Asked once per change, not per frame.
+        let style = pointer_style(output.platform_output.cursor_icon);
+        if self.cursor_style != Some(style) {
+            self.cursor_style = Some(style);
+            let set = openharmony_ability::global_app().is_some_and(|app| app.set_cursor_style(style));
+            if !set {
+                log::warn!("[apex-ohos] the pointer style {style} was refused");
+            }
+        }
 
         // "Copy" reaches the integration as a command: egui never touches the
         // system clipboard itself.
@@ -985,5 +1001,74 @@ where
     });
     if let Err(e) = spawned {
         log::warn!("[apex-ohos] the IME thread could not start: {e}");
+    }
+}
+
+/// The OHOS `Input_PointerStyle` for an egui cursor icon.
+///
+/// The two sets are not one to one: several icons share a style, and the
+/// shapes OHOS has no counterpart for (a custom context menu, a text alias)
+/// fall back to the arrow. A missing arm here is a compile error, so an egui
+/// upgrade that adds an icon cannot be missed.
+fn pointer_style(icon: egui::CursorIcon) -> i32 {
+    use egui::CursorIcon as Icon;
+    // Input_PointerStyle values, from oh_pointer_style.h.
+    const DEFAULT: i32 = 0;
+    const EAST: i32 = 1;
+    const WEST: i32 = 2;
+    const SOUTH: i32 = 3;
+    const NORTH: i32 = 4;
+    const WEST_EAST: i32 = 5;
+    const NORTH_SOUTH: i32 = 6;
+    const NORTH_EAST: i32 = 7;
+    const NORTH_WEST: i32 = 8;
+    const SOUTH_EAST: i32 = 9;
+    const SOUTH_WEST: i32 = 10;
+    const NORTH_EAST_SOUTH_WEST: i32 = 11;
+    const NORTH_WEST_SOUTH_EAST: i32 = 12;
+    const CROSS: i32 = 13;
+    const CURSOR_COPY: i32 = 14;
+    const CURSOR_FORBID: i32 = 15;
+    const HAND_GRABBING: i32 = 17;
+    const HAND_OPEN: i32 = 18;
+    const HAND_POINTING: i32 = 19;
+    const HELP: i32 = 20;
+    const MOVE: i32 = 21;
+    const RESIZE_LEFT_RIGHT: i32 = 22;
+    const RESIZE_UP_DOWN: i32 = 23;
+    const TEXT_CURSOR: i32 = 26;
+    const ZOOM_IN: i32 = 27;
+    const ZOOM_OUT: i32 = 28;
+    const HORIZONTAL_TEXT_CURSOR: i32 = 39;
+    const LOADING: i32 = 42;
+    match icon {
+        Icon::Default | Icon::None | Icon::ContextMenu | Icon::Alias => DEFAULT,
+        Icon::Help => HELP,
+        Icon::PointingHand => HAND_POINTING,
+        Icon::Progress | Icon::Wait => LOADING,
+        Icon::Cell | Icon::Crosshair => CROSS,
+        Icon::Text => TEXT_CURSOR,
+        Icon::VerticalText => HORIZONTAL_TEXT_CURSOR,
+        Icon::Copy => CURSOR_COPY,
+        Icon::Move | Icon::AllScroll => MOVE,
+        Icon::NoDrop | Icon::NotAllowed => CURSOR_FORBID,
+        Icon::Grab => HAND_OPEN,
+        Icon::Grabbing => HAND_GRABBING,
+        Icon::ResizeHorizontal => WEST_EAST,
+        Icon::ResizeVertical => NORTH_SOUTH,
+        Icon::ResizeNeSw => NORTH_EAST_SOUTH_WEST,
+        Icon::ResizeNwSe => NORTH_WEST_SOUTH_EAST,
+        Icon::ResizeEast => EAST,
+        Icon::ResizeWest => WEST,
+        Icon::ResizeSouth => SOUTH,
+        Icon::ResizeNorth => NORTH,
+        Icon::ResizeNorthEast => NORTH_EAST,
+        Icon::ResizeNorthWest => NORTH_WEST,
+        Icon::ResizeSouthEast => SOUTH_EAST,
+        Icon::ResizeSouthWest => SOUTH_WEST,
+        Icon::ResizeColumn => RESIZE_LEFT_RIGHT,
+        Icon::ResizeRow => RESIZE_UP_DOWN,
+        Icon::ZoomIn => ZOOM_IN,
+        Icon::ZoomOut => ZOOM_OUT,
     }
 }

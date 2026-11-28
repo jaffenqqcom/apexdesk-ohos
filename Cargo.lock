@@ -421,6 +421,7 @@ dependencies = [
  "napi-ohos",
  "openharmony-ability",
  "openharmony-ability-derive",
+ "openharmony-ability-plugin-cursor",
  "openharmony-ability-plugin-filedropin",
  "openharmony-ability-plugin-filelaunch",
  "openharmony-ability-plugin-filepicker",
@@ -1873,6 +1874,7 @@ dependencies = [
  "log",
  "openharmony-ability",
  "openharmony-ability-derive",
+ "openharmony-ability-plugin-cursor",
  "openharmony-ability-plugin-ime",
  "raw-window-handle",
  "wgpu",
@@ -4264,6 +4266,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "openharmony-ability-plugin-cursor"
+version = "1.0.0-beta.1"
+source = "git+https://github.com/jaffenqqcom/openharmony-ability-hicodeer?rev=233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e#233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e"
+dependencies = [
+ "log",
+ "napi-derive-ohos",
+ "napi-ohos",
+ "openharmony-ability",
 ]
 
 [[package]]

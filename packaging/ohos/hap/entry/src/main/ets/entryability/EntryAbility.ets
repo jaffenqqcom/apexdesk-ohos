@@ -1,6 +1,7 @@
 import 'libapexdesk.so';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
 import { AsyncBridgePlugin, LazyPlugin, NativeAbility } from '@ohos-rs/ability';
+import { CursorPlugin } from '@ohos-rs/ability-plugin-cursor';
 import { FilePickerPlugin } from '@ohos-rs/ability-plugin-filepicker';
 import { FileDropInPlugin } from '@ohos-rs/ability-plugin-filedropin';
 import { FileLaunchPlugin } from '@ohos-rs/ability-plugin-filelaunch';
@@ -25,6 +26,7 @@ export default class EntryAbility extends NativeAbility {
   public loadMode: 'sync' | 'async' = 'sync';
   public bridgePlugins: LazyPlugin[] = [
     new LazyPlugin((): AsyncBridgePlugin => new ImePlugin()),
+    new LazyPlugin((): AsyncBridgePlugin => new CursorPlugin()),
     new LazyPlugin((): AsyncBridgePlugin => new FilePickerPlugin()),
     new LazyPlugin((): AsyncBridgePlugin => new FileDropInPlugin()),
     new LazyPlugin((): AsyncBridgePlugin => fileLaunch),
