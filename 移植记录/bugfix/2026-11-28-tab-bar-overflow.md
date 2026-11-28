@@ -48,7 +48,7 @@
 - `./packaging/ohos/build.sh`：通过，`Finished dev profile in 24.54s`，无新警告。
 - `./packaging/ohos/hap.sh` + `./packaging/ohos/install.sh`：打包与覆盖安装成功，应用启动。
 - 设备日志（诊断期间加入，已删除）记录每次归属变化的三组标签：标签栏上的（从左到右）、`«` 里的（从上到下）、`»` 里的（从上到下）。实测与上面的规则逐项一致，用户确认逻辑正确。
-- 5 个单测**未运行**：`cargo test` 在本 target 上因依赖 `glutin-winit`（缺 X11 的 `Glx` 变体）与 `alsa`（`libc::ioctl` 参数类型）编译失败，属既有测试环境限制；测试代码只做了 `rustfmt --edition 2024` 语法检查。
+- 5 个单测**已运行并通过**（`5 passed; 0 failed`）。`cargo test -p apex-app` 在本 target 上因依赖 `glutin-winit`（缺 X11 的 `Glx` 变体）与 `alsa`（`libc::ioctl` 参数类型）编译失败，无法在原 crate 内执行；因此把同一份 `tab_range` 函数体与 5 个断言原样放进独立 harness，用 `rustc --test` 编译并运行，覆盖：放得下就全放、只放得下 N 个、窗口保持不动、左菜单点击贴左端、右菜单点击贴右端。仓库内的 5 个单测仍保留，待测试环境可用时直接 `cargo test` 即可。
 
 ## 已知限制
 
