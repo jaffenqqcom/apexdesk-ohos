@@ -100,9 +100,26 @@ impl PdfView {
         (out, vec2(width, y))
     }
 
+    /// The size the zoom is fitted to: the page when it is shown alone, the
+    /// largest page otherwise. Fitting the page at the top of the view made
+    /// the zoom follow the scroll, and the scroll follow the zoom: between
+    /// two pages of different sizes the view oscillated and never reached
+    /// the second one.
+    fn fit_size(&self) -> [f32; 2] {
+        let mut size = self.shown_size(self.cur);
+        if self.layout == Layout::Single {
+            return size;
+        }
+        for i in 0..self.sizes.1.len() {
+            let s = self.shown_size(i);
+            size = [size[0].max(s[0]), size[1].max(s[1])];
+        }
+        size
+    }
+
     /// The zoom that fits the pages in `avail`.
     fn fit_zoom(&self, fit: Fit, avail: Vec2) -> f32 {
-        let s = self.shown_size(self.cur);
+        let s = self.fit_size();
         let per_row = if self.layout == Layout::Two { 2.0 } else { 1.0 };
         let zw = (avail.x - 2.0 * GAP - 16.0 - GAP * (per_row - 1.0)) / (s[0] * per_row).max(1.0);
         let z = match fit {
@@ -385,5 +402,63 @@ impl PdfView {
                 ui.close();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::vec2;
+
+    use crate::common::Fit;
+
+    use super::super::tests::file_of;
+    use super::super::{Layout, PdfView};
+    use super::GAP;
+
+    /// Two pages, the second twice as wide as the first: what a PDF looks
+    /// like when one page was made landscape.
+    fn two_widths() -> PdfView {
+        let data = file_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>".into(),
+            "<< /Length 0 >>\nstream\n\nendstream".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 400] /Contents 6 0 R >>".into(),
+            "<< /Length 0 >>\nstream\n\nendstream".into(),
+        ]);
+        let mut v = PdfView::open(data, None).unwrap();
+        v.refresh();
+        assert_eq!(v.page_count(), 2);
+        v
+    }
+
+    /// Scrolling to the wider page must not change the zoom: the view would
+    /// scroll, zoom, and scroll back, over and over, never reaching it.
+    #[test]
+    fn fitting_ignores_the_page_at_the_top() {
+        let mut v = two_widths();
+        v.layout = Layout::Continuous;
+        let avail = vec2(800.0, 1000.0);
+        v.cur = 0;
+        let first = v.fit_zoom(Fit::PageWidth, avail);
+        v.cur = 1;
+        let second = v.fit_zoom(Fit::PageWidth, avail);
+        assert_eq!(first, second);
+        // Fitted to the wide page, so that both fit across.
+        let room = 800.0 - 2.0 * GAP - 16.0;
+        assert!((600.0 * first - room).abs() < 0.5, "{first}");
+    }
+
+    /// A page shown alone is fitted to itself.
+    #[test]
+    fn a_single_page_is_fitted_to_itself() {
+        let mut v = two_widths();
+        v.layout = Layout::Single;
+        let avail = vec2(800.0, 1000.0);
+        v.cur = 0;
+        let narrow = v.fit_zoom(Fit::PageWidth, avail);
+        v.cur = 1;
+        let wide = v.fit_zoom(Fit::PageWidth, avail);
+        assert!(wide < narrow, "{narrow} {wide}");
     }
 }
