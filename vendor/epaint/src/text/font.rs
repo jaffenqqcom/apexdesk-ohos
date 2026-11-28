@@ -97,6 +97,20 @@ impl LocationHash {
 // Subpixel binning, taken from cosmic-text:
 // https://github.com/pop-os/cosmic-text/blob/974ddaed96b334f560b606ebe5d2ca2d2f9f23ef/src/glyph_cache.rs
 
+/// ApexDesk patch: a variation coordinate with this tag asks for synthetic
+/// bold - the glyphs are stroked as well as filled. It is not an axis any font
+/// has, so it changes no outline and no metric: bold text keeps its shape and
+/// its line height, unlike a real bold face.
+const SYNTHETIC_BOLD: skrifa::Tag = skrifa::Tag::new(b"sbld");
+
+/// How thick the stroke of a synthetic bold glyph is, as a fraction of the
+/// glyph height in pixels (a twelfth of the way from regular to bold).
+const SYNTHETIC_BOLD_STROKE_RATIO: f32 = 0.035;
+
+/// The thinnest that stroke gets, in pixels: below this it would show only as
+/// anti-aliasing instead of a heavier stem.
+const SYNTHETIC_BOLD_MIN_STROKE: f32 = 0.7;
+
 /// Bin for subpixel positioning of glyphs.
 ///
 /// For accurate glyph positioning, we want to render each glyph at a subpixel coordinate. However, we also want to
@@ -225,6 +239,7 @@ impl FontCell {
         bin: SubpixelBin,
         location: skrifa::instance::LocationRef<'_>,
         hinting_target: skrifa::outline::Target,
+        synthetic_bold: bool,
     ) -> Option<GlyphAllocation> {
         debug_assert!(
             glyph_id != skrifa::GlyphId::NOTDEF,
@@ -263,7 +278,15 @@ impl FontCell {
             Some(())
         })?;
 
-        let bounds = path.control_box().expand();
+        // ApexDesk patch: a bold weight the font has no face or axis for is
+        // drawn by stroking the outline over the fill. The stroke reaches
+        // half its width past the outline, so the glyph box grows with it.
+        let stroke_width = if synthetic_bold {
+            (metrics.scale * SYNTHETIC_BOLD_STROKE_RATIO).max(SYNTHETIC_BOLD_MIN_STROKE) as f64
+        } else {
+            0.0
+        };
+        let bounds = path.control_box().expand().inflate(stroke_width / 2.0, stroke_width / 2.0);
         let width = bounds.width() as u16;
         let height = bounds.height() as u16;
 
@@ -282,6 +305,11 @@ impl FontCell {
             ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
             ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);
             ctx.fill_path(&path);
+            // ApexDesk patch: synthetic bold, see `stroke_width` above.
+            if stroke_width > 0.0 {
+                ctx.set_stroke(kurbo::Stroke::new(stroke_width));
+                ctx.stroke_path(&path);
+            }
             let mut dest = vello_cpu::Pixmap::new(width, height);
             let mut resources = vello_cpu::Resources::new();
             ctx.render(&mut dest, &mut resources);
@@ -647,6 +675,7 @@ impl FontFace {
                     bin,
                     (&metrics.location).into(),
                     hinting_target,
+                    self.tweak.coords.as_ref().iter().any(|(tag, value)| *tag == SYNTHETIC_BOLD && *value > 0.0),
                 )
                 .unwrap_or_default()
         });

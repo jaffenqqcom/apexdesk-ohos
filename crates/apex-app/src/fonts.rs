@@ -7,6 +7,11 @@
 
 mod cjk;
 pub mod embedded;
+// [OHOS PORT BEGIN] HarmonyOS's font configuration, its own names and its
+// variable fonts. Never compiled for the other platforms.
+#[cfg(target_env = "ohos")]
+pub(crate) mod ohos;
+// [OHOS PORT END]
 
 pub use cjk::note_text;
 
@@ -85,9 +90,14 @@ pub(crate) fn font_dirs() -> Vec<PathBuf> {
         v.push("/Library/Fonts".into());
         v.push("/System/Library/Fonts".into());
     } else if cfg!(target_env = "ohos") {
-        // The ability layer knows where HarmonyOS keeps its fonts
-        // (HarmonyOS Sans, the CJK families, the maker's own).
-        v.extend(openharmony_ability::system_font_dirs());
+        // [OHOS PORT BEGIN] The system's own configuration names the
+        // directories; the ability layer's list is the fallback for a
+        // system without one (and no longer names three empty ones).
+        match ohos::dirs() {
+            Some(dirs) => v.extend(dirs),
+            None => v.extend(openharmony_ability::system_font_dirs()),
+        }
+        // [OHOS PORT END]
     } else if cfg!(target_os = "android") {
         v.push("/system/fonts".into());
         v.push("/system/fonts/app".into());
@@ -209,7 +219,18 @@ fn read_face(f: &mut apex_fs::File, off: u64) -> Option<(String, u16, bool)> {
         let (len, at) = (be16(&nb, r + 8)? as usize, be16(&nb, r + 10)? as usize);
         let Some(raw) = nb.get(strings + at..strings + at + len) else { continue };
         let (rank, s) = match (plat, enc) {
-            (3, 0 | 1 | 10) | (0, _) => {
+            // Windows encoding 10 is the whole Unicode repertoire: UTF-32BE.
+            // Read as UTF-16 its names come out as garbage, which is what the
+            // font list showed for the fonts that use it.
+            (3, 10) => {
+                let chars: Vec<u32> = raw
+                    .chunks_exact(4)
+                    .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                let s: String = chars.iter().filter_map(|&c| char::from_u32(c)).collect();
+                (if lang == 0x409 { 3 } else { 2 }, s)
+            }
+            (3, 0 | 1) | (0, _) => {
                 let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
                 (if plat == 3 && lang == 0x409 { 3 } else { 2 }, String::from_utf16_lossy(&units))
             }
@@ -321,15 +342,30 @@ fn build_db(files: Vec<PathBuf>) -> BTreeMap<String, Family> {
 
 /// Loads the base faces and starts the background scan of every family.
 pub fn install(ctx: &egui::Context) {
-    let mut paths = Vec::new();
-    for d in font_dirs() {
-        scan(&d, 4, &mut paths);
-    }
+    // [OHOS PORT BEGIN] `ohos` scans the directories the system's
+    // configuration names, once, and keeps the file list with them.
+    #[cfg(target_env = "ohos")]
+    let paths = ohos::paths();
+    #[cfg(not(target_env = "ohos"))]
+    let paths = {
+        let mut paths = Vec::new();
+        for d in font_dirs() {
+            scan(&d, 4, &mut paths);
+        }
+        paths
+    };
+    #[cfg(not(target_env = "ohos"))]
     let by_name: HashMap<String, &PathBuf> = paths.iter().filter_map(|p| Some((p.file_name()?.to_str()?.to_ascii_lowercase(), p))).collect();
+    // [OHOS PORT END]
     let mut defs = FontDefinitions::default();
     let fallback_prop = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let fallback_mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     let mut names: HashMap<(Face, bool), String> = HashMap::new();
+    // [OHOS PORT BEGIN] The names in `FACES` belong to the other systems;
+    // HarmonyOS's own families are found through its configuration.
+    #[cfg(target_env = "ohos")]
+    ohos::load_faces(&mut defs, &mut names);
+    #[cfg(not(target_env = "ohos"))]
     for (face, bold, name, candidates) in FACES {
         let found = candidates.iter().find_map(|c| by_name.get(*c)).and_then(|p| apex_fs::read(p).ok());
         if let Some(bytes) = found {
@@ -337,6 +373,7 @@ pub fn install(ctx: &egui::Context) {
             names.insert((face, bold), name.to_string());
         }
     }
+    // [OHOS PORT END]
     for (face, bold, name, _) in FACES {
         let mut chain = Vec::new();
         if let Some(n) = names.get(&(face, bold)) {
@@ -465,13 +502,18 @@ pub fn font_for(name: Option<&str>, bold: bool, italic: bool, size: f32) -> (Fon
     fallback()
 }
 
-/// Font to show a family name in its own face (font menus). Big files
-/// (CJK collections) are not loaded just for a preview.
+/// Font to show a family name in its own face (font menus).
+///
+/// Only a family already registered with egui is used. Loading one here read
+/// its file and rebuilt the glyph atlas, and the font list previews every row
+/// it shows: scrolling it loaded a font per row (a whole list of them in one
+/// gesture), which left the window unresponsive for many seconds.
 pub fn preview_font(name: &str, size: f32) -> FontId {
-    let small = db().lock().is_ok_and(|d| {
-        d.families.get(&name.to_lowercase()).is_some_and(|f| f.faces[0].as_ref().or(f.faces.iter().flatten().next()).is_some_and(|x| x.3 < 3 << 20))
-    });
-    if small { font_for(Some(name), false, false, size).0 } else { FontId::proportional(size) }
+    let Ok(d) = db().lock() else { return FontId::proportional(size) };
+    let Some(defs) = &d.defs else { return FontId::proportional(size) };
+    let Some(key) = resolve(&d, name) else { return FontId::proportional(size) };
+    let family = FontFamily::Name(egui_name(&key, 0).into());
+    if defs.families.contains_key(&family) { FontId::new(size, family) } else { FontId::proportional(size) }
 }
 
 /// Registers the families requested since the last call. Call once per
@@ -584,6 +626,21 @@ pub fn apply(ctx: &egui::Context) {
                     }
                 }
             }
+            // [OHOS PORT BEGIN] A family with no bold face of its own: a weight
+            // axis gives a real bold instance, and a font without one (the CJK
+            // system fonts) is emboldened by stroking its outline.
+            #[cfg(target_env = "ohos")]
+            if bold && loaded[s].is_none() && loaded[slot(true, false)].is_none() {
+                let made = match faces[0].as_ref() {
+                    Some((path, index, _, _)) => ohos::bold_instance(&mut defs, path, *index)
+                        .or_else(|| ohos::synthetic_bold(&mut defs, loaded[0].as_ref())),
+                    None => None,
+                };
+                if let Some(b) = made.filter(|b| !chain.contains(b)) {
+                    chain.insert(0, b);
+                }
+            }
+            // [OHOS PORT END]
             for f in &prop {
                 // (Fallback fonts of other scripts in their bold face.)
                 if let Some(b) = cjk::bold_of(f).filter(|b| bold && !chain.contains(b)) {

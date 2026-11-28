@@ -11,6 +11,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{FontData, FontDefinitions};
+// [OHOS PORT BEGIN] The bold instance of a variable font.
+#[cfg(target_env = "ohos")]
+use eframe::egui::epaint::text::VariationCoords;
+#[cfg(target_env = "ohos")]
+use eframe::egui::FontTweak;
+// [OHOS PORT END]
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Region {
@@ -34,6 +40,10 @@ const CJK: u8 = HAN | KANA | HANGUL;
 
 /// Font files with a script other than CJK ones, in order: Windows,
 /// macOS, then Linux ones.
+///
+/// HarmonyOS names the same families differently and lists them in its
+/// font configuration, so it does not use this list.
+#[cfg(not(target_env = "ohos"))]
 fn script_files(bit: u8) -> &'static [&'static str] {
     match bit {
         ARABIC => &["arial.ttf", "tahoma.ttf", "segoeui.ttf", "times.ttf", "geezapro.ttc", "arial unicode.ttf", "notonaskharabic-regular.ttf", "notosansarabic-regular.ttf", "notosansarabicui-regular.ttf", "dejavusans.ttf", "freesans.ttf"],
@@ -201,9 +211,52 @@ pub(super) fn preload(defs: &mut FontDefinitions, paths: &[PathBuf], files: &[&s
         if defs.font_data.contains_key(&name) {
             return;
         }
-        let mut fd = FontData::from_owned(bytes);
-        fd.index = index;
-        defs.font_data.insert(name.clone(), Arc::new(fd));
+        // [OHOS PORT BEGIN] HarmonyOS ships this face as a variable font,
+        // so bold text takes a bold instance of the same bytes.
+        #[cfg(target_env = "ohos")]
+        {
+            let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+            let mut fd = FontData::from_static(bytes);
+            fd.index = index;
+            defs.font_data.insert(name.clone(), Arc::new(fd));
+            if let Some(weight) = super::ohos::bold_weight(bytes, index) {
+                let bold = format!("{name}#bold");
+                let mut fd = FontData::from_static(bytes).tweak(FontTweak {
+                    coords: VariationCoords::new([(b"wght", weight)]),
+                    ..Default::default()
+                });
+                fd.index = index;
+                defs.font_data.insert(bold.clone(), Arc::new(fd));
+                for (family, chain) in defs.families.iter_mut() {
+                    if is_bold(family) && !chain.contains(&bold) {
+                        chain.push(bold.clone());
+                    }
+                }
+                if let Ok(mut st) = state().lock() {
+                    // Families loaded by name (a document's own font) look
+                    // the bold face up through `bold_of`.
+                    st.bold.push((name.clone(), bold.clone()));
+                    st.names.push(bold);
+                }
+                log::info!("CJK bold instance loaded: {} face {index}", path.display());
+            }
+            // Claim the region whether or not the face has a weight axis:
+            // `update` replaces the faces of every region but the one it finds
+            // here, and the face loaded first is the system's simplified
+            // Chinese one. Another language's region takes its own as before.
+            if let Ok(mut st) = state().lock() {
+                if matches!(Region::of_lang(apex_i18n::current()), None | Some(Region::Sc)) {
+                    st.region = Some(Region::Sc);
+                }
+            }
+        }
+        #[cfg(not(target_env = "ohos"))]
+        {
+            let mut fd = FontData::from_owned(bytes);
+            fd.index = index;
+            defs.font_data.insert(name.clone(), Arc::new(fd));
+        }
+        // [OHOS PORT END]
         for chain in defs.families.values_mut() {
             if !chain.contains(&name) {
                 chain.push(name.clone());
@@ -266,29 +319,33 @@ pub(super) fn update(defs: &mut FontDefinitions, paths: &[PathBuf]) -> bool {
         if missing & bit == 0 {
             continue;
         }
-        let files: Vec<&PathBuf> = if bit & CJK == 0 {
-            script_files(bit).iter().filter_map(|f| by_name.get(*f).copied()).collect()
-        } else {
-            // The region's own fonts first, then those of the region that
-            // writes the script, then any other.
-            let own = match bit {
-                KANA => Region::Jp,
-                HANGUL => Region::Kr,
-                _ => region,
-            };
-            let order = [region, own].into_iter().chain(REGIONS);
-            order
-                .flat_map(|r| system_files(r).iter().map(String::as_str).chain(r.files().iter().copied()))
-                .filter_map(|f| by_name.get(f).copied())
+        // [OHOS PORT BEGIN] Besides the file names, HarmonyOS names each
+        // script's fallback family in its own font configuration.
+        #[cfg(target_env = "ohos")]
+        let files: Vec<PathBuf> = if bit & CJK == 0 {
+            script_tag(bit)
+                .map(super::ohos::script_faces)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(path, _)| path)
                 .collect()
+        } else {
+            cjk_files(bit, region, &by_name)
         };
+        #[cfg(not(target_env = "ohos"))]
+        let files: Vec<PathBuf> = if bit & CJK == 0 {
+            script_files(bit).iter().filter_map(|f| by_name.get(*f).copied().cloned()).collect()
+        } else {
+            cjk_files(bit, region, &by_name)
+        };
+        // [OHOS PORT END]
         let found = files.into_iter().find_map(|p| {
             let name = format!("cjk:{}", p.display());
             if st.names.iter().any(|n| n.starts_with(&name)) {
                 return None;
             }
-            let index = if bit & CJK == 0 { 0 } else { face_index(p, region) };
-            let bytes = apex_fs::read(p).ok()?;
+            let index = if bit & CJK == 0 { 0 } else { face_index(&p, region) };
+            let bytes = apex_fs::read(&p).ok()?;
             let covers = coverage(&bytes, index);
             (covers & bit != 0).then(|| (format!("{name}#{index}"), bytes, index, covers, p))
         });
@@ -301,7 +358,7 @@ pub(super) fn update(defs: &mut FontDefinitions, paths: &[PathBuf]) -> bool {
         defs.font_data.insert(name.clone(), Arc::new(fd));
         // Bold text of other scripts gets the font's bold face.
         let bold = (bit & CJK == 0)
-            .then(|| bold_file(path).and_then(|f| by_name.get(&f).copied()))
+            .then(|| bold_file(&path).and_then(|f| by_name.get(&f).copied()))
             .flatten()
             .and_then(|b| Some((format!("cjk:{}#0", b.display()), apex_fs::read(b).ok()?)))
             .filter(|(b, _)| !st.names.contains(b));
@@ -328,6 +385,33 @@ pub(super) fn update(defs: &mut FontDefinitions, paths: &[PathBuf]) -> bool {
         changed = true;
     }
     changed
+}
+
+/// The CJK font files to try for a region, in order: the region's own fonts,
+/// then those of the region that writes the script, then any other.
+fn cjk_files(bit: u8, region: Region, by_name: &HashMap<String, &PathBuf>) -> Vec<PathBuf> {
+    let own = match bit {
+        KANA => Region::Jp,
+        HANGUL => Region::Kr,
+        _ => region,
+    };
+    let order = [region, own].into_iter().chain(REGIONS);
+    order
+        .flat_map(|r| system_files(r).iter().map(String::as_str).chain(r.files().iter().copied()))
+        .filter_map(|f| by_name.get(f).copied().cloned())
+        .collect()
+}
+
+/// The font configuration's tag for the script of a bit.
+#[cfg(target_env = "ohos")]
+fn script_tag(bit: u8) -> Option<&'static str> {
+    Some(match bit {
+        ARABIC => "und-Arab",
+        HEBREW => "und-Hebr",
+        THAI => "und-Thai",
+        DEVANAGARI => "und-Deva",
+        _ => return None,
+    })
 }
 
 /// Whether a family of the font definitions is a bold one (`fonts::FACES`
