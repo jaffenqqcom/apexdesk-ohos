@@ -138,7 +138,16 @@ impl WgpuBackend {
             config.height
         );
         let max_texture_side = device.limits().max_texture_dimension_2d as usize;
-        Ok(Self { surface, device, queue, config, renderer, max_texture_side, _adapter: adapter, _instance: instance })
+        Ok(Self {
+            surface,
+            device,
+            queue,
+            config,
+            renderer,
+            max_texture_side,
+            _adapter: adapter,
+            _instance: instance,
+        })
     }
 
     /// Reconfigures the surface after a resize, in pixels.
@@ -174,21 +183,27 @@ impl WgpuBackend {
                 return;
             }
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(LABEL) });
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(LABEL) });
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [size.0.max(1), size.1.max(1)],
             pixels_per_point,
         };
         for (id, images) in delta.set.drain() {
             for image in images {
-                self.renderer.update_texture(&self.device, &self.queue, id, &image);
+                self.renderer
+                    .update_texture(&self.device, &self.queue, id, &image);
             }
         }
         for id in delta.free.drain() {
             self.renderer.free_texture(&id);
         }
-        self.renderer.update_buffers(&self.device, &self.queue, &mut encoder, jobs, &screen);
+        self.renderer
+            .update_buffers(&self.device, &self.queue, &mut encoder, jobs, &screen);
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {

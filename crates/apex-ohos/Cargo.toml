@@ -31,17 +31,17 @@ napi-build-ohos = "1.2"
 [dependencies]
 napi-ohos = { version = "1.2", features = ["napi8"] }
 napi-derive-ohos = "1.2"
-openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-ime = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-cursor = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-filepicker = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-filedropin = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-filelaunch = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-openbysys = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-url = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-print = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
-openharmony-ability-plugin-tts = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "233132d9ab4ea0bd9a17d9f67c3d0a8f413e654e" }
+openharmony-ability = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-derive = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-ime = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-cursor = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-filepicker = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-filedropin = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-filelaunch = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-openbysys = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-url = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-print = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
+openharmony-ability-plugin-tts = { git = "https://github.com/jaffenqqcom/openharmony-ability-hicodeer", rev = "969188b9c95e248a4d7c5d177ae343eff407fde5" }
 log = "0.4"
 
 apex-sheet.workspace = true

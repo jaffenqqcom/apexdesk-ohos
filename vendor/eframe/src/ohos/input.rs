@@ -4,8 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Event as E, Key, Modifiers, PointerButton, Pos2, TouchPhase, vec2};
 use openharmony_ability::ime::KeyboardStatus;
-use openharmony_ability::xcomponent::{Action, KeyCode, KeyEventData, MouseAction, MouseButton, MouseEventData, TouchEvent, TouchEventData};
-use openharmony_ability::{AxisEventData, InputEvent, ImeEvent};
+use openharmony_ability::xcomponent::{
+    Action, KeyCode, KeyEventData, MouseAction, MouseButton, MouseEventData, TouchEvent,
+    TouchEventData,
+};
+use openharmony_ability::{AxisEventData, ImeEvent, InputEvent};
 
 /// Whether the soft keyboard is up. While it is, its key presses are composed
 /// by the IME and arrive as `insertText`; turning the raw key codes into text
@@ -14,7 +17,13 @@ static IME_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Translates one device event into egui events, keeping the modifier and
 /// pointer state the next ones rely on.
-pub fn handle(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos2>, input: &InputEvent, pixels_per_point: f32) {
+pub fn handle(
+    events: &mut Vec<E>,
+    modifiers: &mut Modifiers,
+    pointer: &mut Option<Pos2>,
+    input: &InputEvent,
+    pixels_per_point: f32,
+) {
     let ppp = pixels_per_point.max(0.1);
     match input {
         InputEvent::MouseEvent(m) => mouse(events, modifiers, pointer, m, ppp),
@@ -40,7 +49,13 @@ fn modulate(modifiers: &mut Modifiers, bits: u64) {
     modifiers.command = modifiers.ctrl;
 }
 
-fn mouse(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos2>, m: &MouseEventData, ppp: f32) {
+fn mouse(
+    events: &mut Vec<E>,
+    modifiers: &mut Modifiers,
+    pointer: &mut Option<Pos2>,
+    m: &MouseEventData,
+    ppp: f32,
+) {
     // A mouse event carries the modifier state as a snapshot, but zero means
     // either "nothing held" or "the device did not say", and clearing on the
     // second would drop a Ctrl the keyboard reported. Key events remain the
@@ -59,8 +74,18 @@ fn mouse(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Po
         _ => return,
     };
     match m.action {
-        MouseAction::Press => events.push(E::PointerButton { pos, button, pressed: true, modifiers: *modifiers }),
-        MouseAction::Release => events.push(E::PointerButton { pos, button, pressed: false, modifiers: *modifiers }),
+        MouseAction::Press => events.push(E::PointerButton {
+            pos,
+            button,
+            pressed: true,
+            modifiers: *modifiers,
+        }),
+        MouseAction::Release => events.push(E::PointerButton {
+            pos,
+            button,
+            pressed: false,
+            modifiers: *modifiers,
+        }),
         _ => {}
     }
 }
@@ -71,12 +96,22 @@ fn touch(events: &mut Vec<E>, pointer: &mut Option<Pos2>, t: &TouchEventData, pp
     match t.event_type {
         TouchEvent::Down => {
             events.push(E::PointerMoved(pos));
-            events.push(E::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() });
+            events.push(E::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            });
         }
         TouchEvent::Move => events.push(E::PointerMoved(pos)),
         TouchEvent::Up => {
             events.push(E::PointerMoved(pos));
-            events.push(E::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() });
+            events.push(E::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            });
         }
         TouchEvent::Cancel => {
             *pointer = None;
@@ -94,13 +129,29 @@ fn touch(events: &mut Vec<E>, pointer: &mut Option<Pos2>, t: &TouchEventData, pp
             TouchEvent::Unknown => return,
         };
         for p in &t.touch_points {
-            events.push(E::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(p.id as u64), phase, pos: Pos2::new(p.x / ppp, p.y / ppp), force: Some(p.force) });
+            events.push(E::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: egui::TouchId(p.id as u64),
+                phase,
+                pos: Pos2::new(p.x / ppp, p.y / ppp),
+                force: Some(p.force),
+            });
         }
     }
 }
 
-fn axis(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos2>, a: &AxisEventData) {
-    modulate(modifiers, (a.modifiers.control as u64) | ((a.modifiers.shift as u64) << 1) | ((a.modifiers.alt as u64) << 2));
+fn axis(
+    events: &mut Vec<E>,
+    modifiers: &mut Modifiers,
+    pointer: &mut Option<Pos2>,
+    a: &AxisEventData,
+) {
+    modulate(
+        modifiers,
+        (a.modifiers.control as u64)
+            | ((a.modifiers.shift as u64) << 1)
+            | ((a.modifiers.alt as u64) << 2),
+    );
     let pos = Pos2::new(a.x, a.y);
     *pointer = Some(pos);
     // The device reports the finger's travel; egui wants the content's, so the
@@ -115,7 +166,9 @@ fn axis(events: &mut Vec<E>, modifiers: &mut Modifiers, pointer: &mut Option<Pos
 
 fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
     let pressed = matches!(k.action, Action::Down);
-    let Some(egui_key) = key_of(k.code) else { return };
+    let Some(egui_key) = key_of(k.code) else {
+        return;
+    };
     // egui takes the modifier state only from `ModifiersChanged`; a key event
     // carries it but does not update it. Without this, Ctrl+click never sees
     // the command key and every `i.modifiers.command` test fails.
@@ -133,7 +186,13 @@ fn key(events: &mut Vec<E>, modifiers: &mut Modifiers, k: &KeyEventData) {
     if *modifiers != was {
         events.push(E::ModifiersChanged(*modifiers));
     }
-    events.push(E::Key { key: egui_key, physical_key: None, pressed, repeat: false, modifiers: *modifiers });
+    events.push(E::Key {
+        key: egui_key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: *modifiers,
+    });
     if pressed {
         // The clipboard belongs to the integration: egui only reports the
         // shortcut, so the text is read here and handed over as a paste.
@@ -168,23 +227,43 @@ fn ime(events: &mut Vec<E>, i: &ImeEvent) {
     match i {
         // The editor distinguishes composed text from a plain keystroke:
         // Commit replaces the marked text, Text would insert on top of it.
-        ImeEvent::TextInputEvent(data) => events.push(E::Ime(egui::ImeEvent::Commit(data.text.clone()))),
+        ImeEvent::TextInputEvent(data) => {
+            events.push(E::Ime(egui::ImeEvent::Commit(data.text.clone())))
+        }
         ImeEvent::PreviewEvent { text, active } => events.push(E::Ime(egui::ImeEvent::Preedit {
             text: text.clone(),
             active_range_chars: active.map(|(start, end)| start..end),
         })),
         ImeEvent::BackspaceEvent(n) => {
             for _ in 0..(*n).max(1) {
-                events.push(E::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() });
+                events.push(E::Key {
+                    key: Key::Backspace,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::default(),
+                });
             }
         }
         ImeEvent::DeleteRightEvent(n) => {
             for _ in 0..(*n).max(1) {
-                events.push(E::Key { key: Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() });
+                events.push(E::Key {
+                    key: Key::Delete,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::default(),
+                });
             }
         }
         ImeEvent::EnterEvent(_) => {
-            events.push(E::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() });
+            events.push(E::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            });
         }
         ImeEvent::ImeStatusEvent(status) => match status {
             KeyboardStatus::Show => {

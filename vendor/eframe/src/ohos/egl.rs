@@ -36,17 +36,43 @@ unsafe extern "C" {
     fn eglGetDisplay(native_display: *mut c_void) -> EglDisplay;
     fn eglInitialize(display: EglDisplay, major: *mut EglInt, minor: *mut EglInt) -> EglBoolean;
     fn eglBindAPI(api: EglEnum) -> EglBoolean;
-    fn eglChooseConfig(display: EglDisplay, attribs: *const EglInt, configs: *mut EglConfig, config_size: EglInt, num_config: *mut EglInt) -> EglBoolean;
-    fn eglCreateWindowSurface(display: EglDisplay, config: EglConfig, native_window: *mut c_void, attribs: *const EglInt) -> EglSurface;
-    fn eglCreateContext(display: EglDisplay, config: EglConfig, share: EglContext, attribs: *const EglInt) -> EglContext;
-    fn eglMakeCurrent(display: EglDisplay, draw: EglSurface, read: EglSurface, context: EglContext) -> EglBoolean;
+    fn eglChooseConfig(
+        display: EglDisplay,
+        attribs: *const EglInt,
+        configs: *mut EglConfig,
+        config_size: EglInt,
+        num_config: *mut EglInt,
+    ) -> EglBoolean;
+    fn eglCreateWindowSurface(
+        display: EglDisplay,
+        config: EglConfig,
+        native_window: *mut c_void,
+        attribs: *const EglInt,
+    ) -> EglSurface;
+    fn eglCreateContext(
+        display: EglDisplay,
+        config: EglConfig,
+        share: EglContext,
+        attribs: *const EglInt,
+    ) -> EglContext;
+    fn eglMakeCurrent(
+        display: EglDisplay,
+        draw: EglSurface,
+        read: EglSurface,
+        context: EglContext,
+    ) -> EglBoolean;
     fn eglSwapBuffers(display: EglDisplay, surface: EglSurface) -> EglBoolean;
     fn eglGetProcAddress(name: *const c_char) -> *mut c_void;
     fn eglDestroySurface(display: EglDisplay, surface: EglSurface) -> EglBoolean;
     fn eglDestroyContext(display: EglDisplay, context: EglContext) -> EglBoolean;
     fn eglTerminate(display: EglDisplay) -> EglBoolean;
     fn eglGetError() -> EglInt;
-    fn eglQuerySurface(display: EglDisplay, surface: EglSurface, attribute: EglInt, value: *mut EglInt) -> EglBoolean;
+    fn eglQuerySurface(
+        display: EglDisplay,
+        surface: EglSurface,
+        attribute: EglInt,
+        value: *mut EglInt,
+    ) -> EglBoolean;
 }
 
 #[link(name = "dl")]
@@ -82,28 +108,50 @@ impl GlContext {
             let _ = eglBindAPI(EGL_OPENGL_ES_API);
 
             let attribs = [
-                EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-                EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-                EGL_RED_SIZE, 8,
-                EGL_GREEN_SIZE, 8,
-                EGL_BLUE_SIZE, 8,
-                EGL_ALPHA_SIZE, 8,
-                EGL_DEPTH_SIZE, 0,
-                EGL_STENCIL_SIZE, 8,
+                EGL_RENDERABLE_TYPE,
+                EGL_OPENGL_ES3_BIT,
+                EGL_SURFACE_TYPE,
+                EGL_WINDOW_BIT,
+                EGL_RED_SIZE,
+                8,
+                EGL_GREEN_SIZE,
+                8,
+                EGL_BLUE_SIZE,
+                8,
+                EGL_ALPHA_SIZE,
+                8,
+                EGL_DEPTH_SIZE,
+                0,
+                EGL_STENCIL_SIZE,
+                8,
                 EGL_NONE,
             ];
             let mut config: EglConfig = std::ptr::null_mut();
             let mut count = 0;
-            if eglChooseConfig(display, attribs.as_ptr(), &mut config, 1, &mut count) == 0 || count == 0 {
-                return Err(format!("eglChooseConfig found no ES3 window config (0x{:04x})", eglGetError()));
+            if eglChooseConfig(display, attribs.as_ptr(), &mut config, 1, &mut count) == 0
+                || count == 0
+            {
+                return Err(format!(
+                    "eglChooseConfig found no ES3 window config (0x{:04x})",
+                    eglGetError()
+                ));
             }
 
-            let surface = eglCreateWindowSurface(display, config, native_window, [EGL_NONE].as_ptr());
+            let surface =
+                eglCreateWindowSurface(display, config, native_window, [EGL_NONE].as_ptr());
             if surface.is_null() {
-                return Err(format!("eglCreateWindowSurface failed (0x{:04x})", eglGetError()));
+                return Err(format!(
+                    "eglCreateWindowSurface failed (0x{:04x})",
+                    eglGetError()
+                ));
             }
 
-            let context = eglCreateContext(display, config, std::ptr::null_mut(), [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE].as_ptr());
+            let context = eglCreateContext(
+                display,
+                config,
+                std::ptr::null_mut(),
+                [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE].as_ptr(),
+            );
             if context.is_null() {
                 let _ = eglDestroySurface(display, surface);
                 return Err(format!("eglCreateContext failed (0x{:04x})", eglGetError()));
@@ -117,7 +165,11 @@ impl GlContext {
             let mut width = 0;
             let _ = eglQuerySurface(display, surface, 0x3057 /* EGL_WIDTH */, &mut width);
 
-            Ok(Self { display, surface, context })
+            Ok(Self {
+                display,
+                surface,
+                context,
+            })
         }
     }
 
@@ -129,7 +181,11 @@ impl GlContext {
         // symbol or null; the result is only handed to glow.
         unsafe {
             let p = eglGetProcAddress(name.as_ptr());
-            if !p.is_null() { p as *const c_void } else { dlsym(RTLD_DEFAULT, name.as_ptr()) as *const c_void }
+            if !p.is_null() {
+                p as *const c_void
+            } else {
+                dlsym(RTLD_DEFAULT, name.as_ptr()) as *const c_void
+            }
         }
     }
 
@@ -150,14 +206,18 @@ impl GlContext {
         }
         (w.max(0) as u32, h.max(0) as u32)
     }
-
 }
 
 impl Drop for GlContext {
     fn drop(&mut self) {
         // SAFETY: the handles belong to this context and are released once.
         unsafe {
-            let _ = eglMakeCurrent(self.display, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+            let _ = eglMakeCurrent(
+                self.display,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
             let _ = eglDestroyContext(self.display, self.context);
             let _ = eglDestroySurface(self.display, self.surface);
             let _ = eglTerminate(self.display);

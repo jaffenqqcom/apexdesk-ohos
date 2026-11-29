@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 
 use egl::GlContext;
 use egui_glow::ShaderVersion;
-use wgpu_backend::WgpuBackend;
 use glow::HasContext as _;
 use openharmony_ability::{Event, OpenHarmonyApp};
 use openharmony_ability_plugin_cursor::CursorExt as _;
 use openharmony_ability_plugin_ime::{ImeClient, ImeExt};
+use wgpu_backend::WgpuBackend;
 
 pub use egui;
 pub use glow;
@@ -65,13 +65,23 @@ pub struct GlowOptions {
 
 impl Default for GlowOptions {
     fn default() -> Self {
-        Self { vsync: true, multisampling: 0, depth_buffer: 0, stencil_buffer: 0, shader_version: None, dithering: true }
+        Self {
+            vsync: true,
+            multisampling: 0,
+            depth_buffer: 0,
+            stencil_buffer: 0,
+            shader_version: None,
+            dithering: true,
+        }
     }
 }
 
 impl std::fmt::Debug for NativeOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NativeOptions").field("renderer", &self.renderer).field("viewport", &self.viewport).finish_non_exhaustive()
+        f.debug_struct("NativeOptions")
+            .field("renderer", &self.renderer)
+            .field("viewport", &self.viewport)
+            .finish_non_exhaustive()
     }
 }
 
@@ -132,7 +142,11 @@ impl Frame {
     /// A Frame for tests that run an App without a window.
     #[doc(hidden)]
     pub fn _new_kittest() -> Self {
-        Self { info: IntegrationInfo::default(), storage: None, gl: None }
+        Self {
+            info: IntegrationInfo::default(),
+            storage: None,
+            gl: None,
+        }
     }
 
     pub fn info(&self) -> &IntegrationInfo {
@@ -165,7 +179,8 @@ pub struct CreationContext<'s> {
     pub integration_info: IntegrationInfo,
     pub storage: Option<&'s dyn Storage>,
     pub gl: Option<Arc<glow::Context>>,
-    pub get_proc_address: Option<Arc<dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void + Send + Sync>>,
+    pub get_proc_address:
+        Option<Arc<dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void + Send + Sync>>,
 }
 
 /// The application the window runs.
@@ -193,7 +208,12 @@ pub trait App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, _raw: &mut egui::RawInput) {}
 }
 
-pub type AppCreator<'app> = Box<dyn 'app + FnOnce(&CreationContext<'_>) -> Result<Box<dyn 'app + App>, Box<dyn std::error::Error + Send + Sync>>>;
+pub type AppCreator<'app> = Box<
+    dyn 'app
+        + FnOnce(
+            &CreationContext<'_>,
+        ) -> Result<Box<dyn 'app + App>, Box<dyn std::error::Error + Send + Sync>>,
+>;
 
 #[derive(Debug)]
 pub enum Error {
@@ -230,22 +250,33 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// The native side calls back on its own thread: this registers the handler and
 /// returns, and every event (surface creation, input, the per-frame tick) is
 /// handled from there.
-pub fn run_native<'app>(app_name: &str, options: NativeOptions, app_creator: AppCreator<'app>) -> Result<()> {
+pub fn run_native<'app>(
+    app_name: &str,
+    options: NativeOptions,
+    app_creator: AppCreator<'app>,
+) -> Result<()> {
     let Some(native) = openharmony_ability::global_app() else {
-        return Err(Error::Winit("the HarmonyOS ability layer is not initialised".to_owned()));
+        return Err(Error::Winit(
+            "the HarmonyOS ability layer is not initialised".to_owned(),
+        ));
     };
     run_native_with_app(native, app_name, options, app_creator)
 }
 
 /// The same, with the ability the entry was handed: it is the one that owns the
 /// window, and it exists before any global is published.
-pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options: NativeOptions, app_creator: AppCreator<'app>) -> Result<()> {
-
+pub fn run_native_with_app<'app>(
+    native: OpenHarmonyApp,
+    app_name: &str,
+    options: NativeOptions,
+    app_creator: AppCreator<'app>,
+) -> Result<()> {
     let ctx = egui::Context::default();
     // A repaint asked for from another thread (a dialog's answer, a finished
     // export) has to reach the frame loop: the vsync callback only reads this.
     let repaint_requested = Arc::new(AtomicBool::new(false));
-    let repaint_later_at: Arc<std::sync::Mutex<Option<Instant>>> = Arc::new(std::sync::Mutex::new(None));
+    let repaint_later_at: Arc<std::sync::Mutex<Option<Instant>>> =
+        Arc::new(std::sync::Mutex::new(None));
     {
         let immediate = Arc::clone(&repaint_requested);
         let later = Arc::clone(&repaint_later_at);
@@ -275,7 +306,14 @@ pub fn run_native_with_app<'app>(native: OpenHarmonyApp, app_name: &str, options
     // this thread-local: without it every typed character is dropped with
     // "global OpenHarmonyApp unavailable".
     openharmony_ability::set_global_app(native.clone());
-    let mut runner = Runner::new(native.clone(), ctx, app, options, repaint_requested, repaint_later_at);
+    let mut runner = Runner::new(
+        native.clone(),
+        ctx,
+        app,
+        options,
+        repaint_requested,
+        repaint_later_at,
+    );
     native.run_loop(move |event| runner.handle(event));
     // The per-frame callback is what paces repaints: egui asks for the next
     // frame, the next vsync delivers it.
@@ -371,6 +409,9 @@ struct Runner<'app> {
     /// The pointer style last handed to the system, so a frame that does not
     /// change it costs no system call.
     cursor_style: Option<i32>,
+    /// A close was asked for and the program has not answered yet: the next
+    /// frame carries it as a close request, which the program may cancel.
+    close_requested: bool,
 }
 
 /// Files dropped on the window (or handed to it by "Open with"), waiting for
@@ -419,14 +460,21 @@ impl<'app> Runner<'app> {
     ) -> Self {
         let pixels_per_point = native.scale().max(1.0);
         let dark = system_dark(native.config().color_mode);
-        log::info!("[apex-ohos] system appearance: {dark:?} (color mode {:?})", native.config().color_mode);
+        log::info!(
+            "[apex-ohos] system appearance: {dark:?} (color mode {:?})",
+            native.config().color_mode
+        );
         ctx.set_pixels_per_point(pixels_per_point);
         Self {
             native,
             ctx,
             app,
             options,
-            frame: Frame { info: IntegrationInfo::default(), storage: None, gl: None },
+            frame: Frame {
+                info: IntegrationInfo::default(),
+                storage: None,
+                gl: None,
+            },
             started: Instant::now(),
             gl: None,
             glow: None,
@@ -454,6 +502,7 @@ impl<'app> Runner<'app> {
             ime_reposition: Arc::new(AtomicBool::new(false)),
             system_dark: dark,
             maximized: openharmony_ability::is_main_window_maximized(),
+            close_requested: false,
         }
     }
 
@@ -491,7 +540,13 @@ impl<'app> Runner<'app> {
                 }
             }
             Event::Input(input) => {
-                input::handle(&mut self.events, &mut self.modifiers, &mut self.pointer, &input, self.pixels_per_point);
+                input::handle(
+                    &mut self.events,
+                    &mut self.modifiers,
+                    &mut self.pointer,
+                    &input,
+                    self.pixels_per_point,
+                );
                 if !self.events.is_empty() {
                     self.wake_frames();
                     // An idle window gets its frames slowly: draw this one now
@@ -515,7 +570,9 @@ impl<'app> Runner<'app> {
                 // The system drops the input session when the window loses focus,
                 // and nothing tells the editor about it: the keyboard has to be
                 // asked for again when the window comes back.
-                log::info!("[apex-ohos] window lost focus; the keyboard will be bound again on return");
+                log::info!(
+                    "[apex-ohos] window lost focus; the keyboard will be bound again on return"
+                );
                 self.window_focused = false;
                 self.ime_shown = false;
                 self.ime_lost = None;
@@ -528,7 +585,11 @@ impl<'app> Runner<'app> {
                 // font scale, whereas Configuration.screenDensity is only a DPI bucket and
                 // drops it, which jumped the whole UI on every configuration update.
                 let scaled = self.native.scale();
-                let ppp = if scaled > 0.0 { scaled } else { self.pixels_per_point };
+                let ppp = if scaled > 0.0 {
+                    scaled
+                } else {
+                    self.pixels_per_point
+                };
                 if (ppp - self.pixels_per_point).abs() > PPP_CHANGE_THRESHOLD {
                     log::info!(
                         "[apex-ohos] pixels per point {} -> {} (screen density {:?}, font scale {})",
@@ -576,7 +637,9 @@ impl<'app> Runner<'app> {
                     self.session_ready();
                     return;
                 }
-                Err(e) => log::error!("[apex-ohos] the wgpu back end failed ({e}); using GLES/glow"),
+                Err(e) => {
+                    log::error!("[apex-ohos] the wgpu back end failed ({e}); using GLES/glow")
+                }
             }
         }
 
@@ -596,7 +659,12 @@ impl<'app> Runner<'app> {
                     self.size.1,
                     self.pixels_per_point
                 );
-                match egui_glow::Painter::new(glow.clone(), "", Some(ShaderVersion::Es300), self.options.dithering) {
+                match egui_glow::Painter::new(
+                    glow.clone(),
+                    "",
+                    Some(ShaderVersion::Es300),
+                    self.options.dithering,
+                ) {
                     Ok(painter) => {
                         self.painter = Some(painter);
                         self.glow = Some(glow);
@@ -660,7 +728,9 @@ impl<'app> Runner<'app> {
         if let Some(wgpu) = &self.wgpu {
             return Some(wgpu.max_texture_side());
         }
-        self.painter.as_ref().map(|painter| painter.max_texture_side())
+        self.painter
+            .as_ref()
+            .map(|painter| painter.max_texture_side())
     }
 
     fn run_frame(&mut self) {
@@ -679,7 +749,13 @@ impl<'app> Runner<'app> {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size_points)),
             time: Some(self.started.elapsed().as_secs_f64()),
             focused: true,
-            system_theme: self.system_dark.map(|dark| if dark { egui::Theme::Dark } else { egui::Theme::Light }),
+            system_theme: self.system_dark.map(|dark| {
+                if dark {
+                    egui::Theme::Dark
+                } else {
+                    egui::Theme::Light
+                }
+            }),
             events: std::mem::take(&mut self.events),
             max_texture_side: self.max_texture_side(),
             ..Default::default()
@@ -694,12 +770,26 @@ impl<'app> Runner<'app> {
                 raw.dropped_files.extend(files);
             }
         }
+        // The frame that carries a close request is also the one on which the
+        // program answers it (with or without `CancelClose`), so the flag is
+        // read here and cleared in the answer.
+        let close_asked = self.close_requested;
         if let Some(info) = raw.viewports.get_mut(&egui::ViewportId::ROOT) {
             info.maximized = Some(self.maximized);
+            info.fullscreen = Some(openharmony_ability::is_main_window_fullscreen());
+            // A close request is a viewport event in this egui version, not a
+            // flag; the program sees it through `close_requested()` either way.
+            if close_asked {
+                info.events.push(egui::ViewportEvent::Close);
+            }
         }
         self.app.raw_input_hook(&self.ctx, &mut raw);
 
-        let mut frame = Frame { info: self.frame.info.clone(), storage: None, gl: self.glow.clone() };
+        let mut frame = Frame {
+            info: self.frame.info.clone(),
+            storage: None,
+            gl: self.glow.clone(),
+        };
         let ctx = self.ctx.clone();
         let app = &mut *self.app;
         let mut output = ctx.run_ui(raw, |ui| {
@@ -712,7 +802,8 @@ impl<'app> Runner<'app> {
         let style = pointer_style(output.platform_output.cursor_icon);
         if self.cursor_style != Some(style) {
             self.cursor_style = Some(style);
-            let set = openharmony_ability::global_app().is_some_and(|app| app.set_cursor_style(style));
+            let set =
+                openharmony_ability::global_app().is_some_and(|app| app.set_cursor_style(style));
             if !set {
                 log::warn!("[apex-ohos] the pointer style {style} was refused");
             }
@@ -731,6 +822,49 @@ impl<'app> Runner<'app> {
                     log::warn!("[apex-ohos] the clipboard refused the copied text");
                 }
             }
+            // A copied picture takes the same route, encoded as PNG: the
+            // pasteboard's image record carries encoded bytes, not pixels.
+            if let egui::OutputCommand::CopyImage(image) = command {
+                let encoded = encode_png(image);
+                if let Some(bytes) = encoded {
+                    let content = openharmony_ability::ClipboardContent {
+                        plain_text: String::new(),
+                        html: None,
+                        images: vec![openharmony_ability::ClipboardImage {
+                            data: bytes,
+                            mime_type: "image/png".to_owned(),
+                        }],
+                    };
+                    if !openharmony_ability::write_content(&content) {
+                        log::warn!("[apex-ohos] the clipboard refused the copied image");
+                    }
+                }
+            }
+            // "Open this link" is the program handing a URL to the system;
+            // the browser is the system's business, not the window's.
+            if let egui::OutputCommand::OpenUrl(open) = command {
+                log::info!(
+                    "[apex-ohos] the program asks for {:?} to be opened",
+                    open.url
+                );
+                open_url(&open.url);
+            }
+        }
+        // A screenshot has to be read from the frame just drawn, before the
+        // buffers are swapped, so the request is taken here.
+        let shot = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| {
+                viewport.commands.iter().find_map(|command| match command {
+                    egui::ViewportCommand::Screenshot(user_data) => Some(user_data.clone()),
+                    _ => None,
+                })
+            });
+        if shot.is_some() && self.wgpu.is_some() {
+            log::warn!(
+                "[apex-ohos] a screenshot was asked for, but only the glow back end takes one"
+            );
         }
         let clear = self.app.clear_color(&egui::Visuals::dark());
         // Both are moved into the painter: epaint asserts on dropping a
@@ -758,6 +892,10 @@ impl<'app> Runner<'app> {
                 &clipped,
                 &mut output.textures_delta,
             );
+            if let Some(user_data) = shot {
+                take_screenshot(gl, self.size, user_data, &mut self.events);
+                self.repaint = true;
+            }
             glc.swap_buffers();
         }
 
@@ -785,11 +923,22 @@ impl<'app> Runner<'app> {
                         self.repaint = true;
                     }
                     egui::ViewportCommand::Maximized(_) => {}
+                    // Full screen belongs to the system's window: the program
+                    // only says whether it wants it.
+                    egui::ViewportCommand::Fullscreen(full) => {
+                        log::info!("[apex-ohos] full screen set to {full}");
+                        let ok = openharmony_ability::set_main_window_fullscreen(*full);
+                        log::info!("[apex-ohos] set_main_window_fullscreen({full}) -> {ok}");
+                        self.repaint = true;
+                    }
                     // A menu asks the integration for the clipboard's text:
                     // egui does not read the system clipboard by itself.
                     egui::ViewportCommand::RequestPaste => {
                         let text = openharmony_ability::read_content().plain_text;
-                        log::info!("[apex-ohos] paste requested by the program: {} byte(s)", text.len());
+                        log::info!(
+                            "[apex-ohos] paste requested by the program: {} byte(s)",
+                            text.len()
+                        );
                         if !text.is_empty() {
                             self.events.push(egui::Event::Paste(text));
                             self.repaint = true;
@@ -799,11 +948,37 @@ impl<'app> Runner<'app> {
                 }
             }
         }
-        if let Some(viewport) = output.viewport_output.get(&egui::ViewportId::ROOT)
-            && viewport.commands.contains(&egui::ViewportCommand::Close)
+        // A close is a request, not an order: the program may hold unsaved
+        // work and answers with `CancelClose`. Only a request it did not cancel
+        // closes the window.
+        let cancelled = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| {
+                viewport
+                    .commands
+                    .contains(&egui::ViewportCommand::CancelClose)
+            });
+        if close_asked {
+            if cancelled {
+                log::info!("[apex-ohos] the program cancelled the close");
+                self.close_requested = false;
+            } else {
+                log::info!("[apex-ohos] the close request was not cancelled; closing");
+                self.shutdown();
+                return;
+            }
+        } else if output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| viewport.commands.contains(&egui::ViewportCommand::Close))
         {
-            self.shutdown();
-            return;
+            // The window's own buttons reach this back end as a command, and
+            // no system close request reaches the program here at all, so the
+            // command becomes a request the program answers on the next frame.
+            log::info!("[apex-ohos] the program asked to close; asking it to confirm");
+            self.close_requested = true;
+            self.repaint = true;
         }
         self.frame.info.cpu_usage = Some(start.elapsed().as_secs_f32());
         // Schedule the next frame from what the program asked for. A delayed
@@ -838,7 +1013,10 @@ impl<'app> Runner<'app> {
             } else {
                 self.native.set_frame_rate(30, 120, 60);
             }
-            log::info!("[apex-ohos] frame rate set to {}", if idle { "20 fps (idle)" } else { "60 fps" });
+            log::info!(
+                "[apex-ohos] frame rate set to {}",
+                if idle { "20 fps (idle)" } else { "60 fps" }
+            );
         }
         // The system refused the last attach (the window had no focus yet):
         // believe nothing about the keyboard and ask again after a pause.
@@ -885,8 +1063,9 @@ impl<'app> Runner<'app> {
             // candidate window and drops the text being composed).
             let lost = *self.ime_lost.get_or_insert_with(Instant::now);
             if lost.elapsed() < IME_GRACE {
-                let cursor_rect = last_caret
-                    .unwrap_or_else(|| egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2.0, 20.0)));
+                let cursor_rect = last_caret.unwrap_or_else(|| {
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2.0, 20.0))
+                });
                 Some(egui::output::IMEOutput {
                     purpose: egui::IMEPurpose::Normal,
                     rect: egui::Rect::from_min_size(egui::Pos2::ZERO, size_points),
@@ -894,7 +1073,10 @@ impl<'app> Runner<'app> {
                     should_interrupt_composition: false,
                 })
             } else {
-                log::info!("[apex-ohos] text focus gone for {:?}; closing the keyboard", lost.elapsed());
+                log::info!(
+                    "[apex-ohos] text focus gone for {:?}; closing the keyboard",
+                    lost.elapsed()
+                );
                 self.ime_lost = None;
                 None
             }
@@ -910,7 +1092,9 @@ impl<'app> Runner<'app> {
     fn sync_ime(&mut self, want: Option<egui::output::IMEOutput>) {
         let Some(client) = self.ime.clone() else {
             if want.is_some() {
-                log::warn!("[apex-ohos] text focus without an IME client: the keyboard cannot be shown");
+                log::warn!(
+                    "[apex-ohos] text focus without an IME client: the keyboard cannot be shown"
+                );
             }
             return;
         };
@@ -922,47 +1106,66 @@ impl<'app> Runner<'app> {
                     self.ime_retry_at = None;
                     let refused = Arc::clone(&self.ime_attach_refused);
                     let reposition = Arc::clone(&self.ime_reposition);
-                    spawn_ime(move |client| async move {
-                        match client.attach().await {
-                            Ok(ack) => {
-                                log::info!("[apex-ohos] keyboard attach acknowledged (accepted={})", ack.accepted);
-                                if ack.accepted {
-                                    reposition.store(true, Ordering::Relaxed);
-                                } else {
+                    spawn_ime(
+                        move |client| async move {
+                            match client.attach().await {
+                                Ok(ack) => {
+                                    log::info!(
+                                        "[apex-ohos] keyboard attach acknowledged (accepted={})",
+                                        ack.accepted
+                                    );
+                                    if ack.accepted {
+                                        reposition.store(true, Ordering::Relaxed);
+                                    } else {
+                                        refused.store(true, Ordering::Relaxed);
+                                    }
+                                }
+                                Err(e) => {
+                                    log::warn!("[apex-ohos] the keyboard could not be shown: {e}");
                                     refused.store(true, Ordering::Relaxed);
                                 }
                             }
-                            Err(e) => {
-                                log::warn!("[apex-ohos] the keyboard could not be shown: {e}");
-                                refused.store(true, Ordering::Relaxed);
-                            }
-                        }
-                    }, client.clone());
+                        },
+                        client.clone(),
+                    );
                 }
                 // The IME wants pixels relative to the XComponent surface.
                 let ppp = self.pixels_per_point as f64;
                 let r = ime.cursor_rect;
-                let rect = [r.min.x as f64 * ppp, r.min.y as f64 * ppp, r.width() as f64 * ppp, r.height() as f64 * ppp];
+                let rect = [
+                    r.min.x as f64 * ppp,
+                    r.min.y as f64 * ppp,
+                    r.width() as f64 * ppp,
+                    r.height() as f64 * ppp,
+                ];
                 if self.ime_rect != Some(rect) {
                     self.ime_rect = Some(rect);
-                    spawn_ime(move |client| async move {
-                        let [x, y, w, h] = rect;
-                        if let Err(e) = client.update_cursor(x, y, w, h).await {
-                            log::debug!("[apex-ohos] the IME cursor box was refused: {e}");
-                        }
-                    }, client);
+                    spawn_ime(
+                        move |client| async move {
+                            let [x, y, w, h] = rect;
+                            if let Err(e) = client.update_cursor(x, y, w, h).await {
+                                log::debug!("[apex-ohos] the IME cursor box was refused: {e}");
+                            }
+                        },
+                        client,
+                    );
                 }
             }
             None => {
                 if self.ime_shown {
                     self.ime_shown = false;
                     self.ime_rect = None;
-                    spawn_ime(move |client| async move {
-                        match client.detach().await {
-                            Ok(()) => log::info!("[apex-ohos] keyboard detached"),
-                            Err(e) => log::warn!("[apex-ohos] the keyboard could not be hidden: {e}"),
-                        }
-                    }, client);
+                    spawn_ime(
+                        move |client| async move {
+                            match client.detach().await {
+                                Ok(()) => log::info!("[apex-ohos] keyboard detached"),
+                                Err(e) => {
+                                    log::warn!("[apex-ohos] the keyboard could not be hidden: {e}")
+                                }
+                            }
+                        },
+                        client,
+                    );
                 }
             }
         }
@@ -981,27 +1184,133 @@ where
     F: FnOnce(ImeClient) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
-    let spawned = std::thread::Builder::new().name("ime".into()).spawn(move || {
-        use std::task::{Context, Poll, Wake, Waker};
-        struct Unpark(std::thread::Thread);
-        impl Wake for Unpark {
-            fn wake(self: std::sync::Arc<Self>) {
-                self.0.unpark();
-            }
-        }
-        let waker = Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
-        let mut cx = Context::from_waker(&waker);
-        let mut future = std::pin::pin!(request(client));
-        loop {
-            match future.as_mut().poll(&mut cx) {
-                Poll::Ready(()) => return,
-                Poll::Pending => std::thread::park(),
-            }
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("ime".into())
+        .spawn(move || {
+            run_async(request(client));
+        });
     if let Err(e) = spawned {
         log::warn!("[apex-ohos] the IME thread could not start: {e}");
     }
+}
+
+/// Opens a URL with the system's link opener.
+///
+/// The bridge answers on the UI thread, so waiting for it here would freeze
+/// the frame; the call runs on a thread of its own, the same way the program
+/// opens its own links.
+fn open_url(url: &str) {
+    let Some(app) = openharmony_ability::global_app() else {
+        log::warn!("[apex-ohos] the ability layer is not available; {url} is not opened");
+        return;
+    };
+    let url = url.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("open-url".into())
+        .spawn(move || {
+            use openharmony_ability_plugin_url::UrlExt;
+            let target = url.clone();
+            match run_async(async move { app.open_url(target).await }) {
+                Ok(()) => log::info!("[apex-ohos] the system opened {url}"),
+                Err(e) => log::warn!("[apex-ohos] the system refused to open {url}: {e}"),
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("[apex-ohos] the open-url thread could not start: {e}");
+    }
+}
+
+/// Runs a future to its end on the calling thread (a worker here).
+fn run_async<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Context, Poll, Wake, Waker};
+    struct Unpark(std::thread::Thread);
+    impl Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
+/// Encodes a copied picture as PNG, the encoding the pasteboard's image
+/// record carries.
+fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
+    let (width, height) = (image.width(), image.height());
+    if width == 0 || height == 0 {
+        log::warn!("[apex-ohos] a {width}x{height} picture cannot be copied");
+        return None;
+    }
+    let rgba: Vec<u8> = image
+        .pixels
+        .iter()
+        .flat_map(|color| color.to_srgba_unmultiplied())
+        .collect();
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = match encoder.write_header() {
+            Ok(writer) => writer,
+            Err(e) => {
+                log::warn!("[apex-ohos] the PNG header could not be written: {e}");
+                return None;
+            }
+        };
+        if let Err(e) = writer.write_image_data(&rgba) {
+            log::warn!("[apex-ohos] the PNG data could not be written: {e}");
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Reads the frame just drawn into a `Screenshot` event.
+///
+/// egui asks for one and the back end has to hand back the pixels. They must be
+/// read before the buffers are swapped, while the frame is still the back one;
+/// OpenGL's rows start at the bottom, egui's image starts at the top.
+fn take_screenshot(
+    gl: &glow::Context,
+    size: (u32, u32),
+    user_data: egui::UserData,
+    events: &mut Vec<egui::Event>,
+) {
+    let (width, height) = size;
+    let (w, h) = (width as usize, height as usize);
+    let mut pixels = vec![0u8; w * h * 4];
+    unsafe {
+        gl.read_pixels(
+            0,
+            0,
+            width as i32,
+            height as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut pixels)),
+        );
+    }
+    let stride = w * 4;
+    let mut top_down = vec![0u8; pixels.len()];
+    for y in 0..h {
+        let from = y * stride;
+        let to = (h - 1 - y) * stride;
+        top_down[to..to + stride].copy_from_slice(&pixels[from..from + stride]);
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &top_down);
+    events.push(egui::Event::Screenshot {
+        viewport_id: egui::ViewportId::ROOT,
+        user_data,
+        image: std::sync::Arc::new(image),
+    });
 }
 
 /// The OHOS `Input_PointerStyle` for an egui cursor icon.
