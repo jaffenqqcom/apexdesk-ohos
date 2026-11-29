@@ -93,6 +93,9 @@ pub(crate) fn font_dirs() -> Vec<PathBuf> {
         // [OHOS PORT BEGIN] The system's own configuration names the
         // directories; the ability layer's list is the fallback for a
         // system without one (and no longer names three empty ones).
+        // The branch is a runtime `cfg!` test, so the code inside has to be
+        // gated as well: this file is compiled for every platform.
+        #[cfg(target_env = "ohos")]
         match ohos::dirs() {
             Some(dirs) => v.extend(dirs),
             None => v.extend(openharmony_ability::system_font_dirs()),

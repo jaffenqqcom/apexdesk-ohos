@@ -198,6 +198,8 @@ struct State {
 /// know, and the interface shows Chinese language names before any CJK text is
 /// noted; a host that knows its own names passes them here, so this file stays
 /// platform-independent.
+// Only HarmonyOS has a host that passes its own face names here.
+#[cfg(target_env = "ohos")]
 pub(super) fn preload(defs: &mut FontDefinitions, paths: &[PathBuf], files: &[&str]) {
     let by_name: HashMap<String, &PathBuf> = paths.iter().filter_map(|p| Some((p.file_name()?.to_str()?.to_lowercase(), p))).collect();
     for &file in files {

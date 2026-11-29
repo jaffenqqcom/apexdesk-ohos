@@ -149,18 +149,24 @@ impl SlidesView {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let path = path.to_path_buf();
         let spawned = apex_fs::thread::Builder::new().name("media insert".into()).spawn(move || {
+            #[cfg(target_env = "ohos")]
             let started = web_time::Instant::now();
             let prepared = match apex_fs::read(&path) {
                 Ok(data) => prepare_media(&name, data),
                 Err(e) => Prepared { name: name.clone(), read_error: Some(e.to_string()), bad_file: false, mime: String::new(), data: Arc::from(Vec::new()), video: false, poster: None, no_codec: false },
             };
+            #[cfg(target_env = "ohos")]
             log::info!("[apex-ohos] media prepared in {:?}: {name}", started.elapsed());
             match PREPARED.lock() {
                 Ok(mut q) => q.push(prepared),
-                Err(e) => log::error!("[apex-ohos] the prepared media queue is poisoned: {e}"),
+                Err(_e) => {
+                    #[cfg(target_env = "ohos")]
+                    log::error!("[apex-ohos] the prepared media queue is poisoned: {_e}");
+                }
             }
         });
         if let Err(e) = spawned {
+            #[cfg(target_env = "ohos")]
             log::error!("[apex-ohos] the media thread could not start: {e}");
             self.notices.push(Notice::error(e.to_string()));
         }
@@ -170,8 +176,9 @@ impl SlidesView {
     pub(super) fn take_prepared_media(&mut self) {
         let items = match PREPARED.lock() {
             Ok(mut q) => std::mem::take(&mut *q),
-            Err(e) => {
-                log::error!("[apex-ohos] the prepared media queue is poisoned: {e}");
+            Err(_e) => {
+                #[cfg(target_env = "ohos")]
+                log::error!("[apex-ohos] the prepared media queue is poisoned: {_e}");
                 return;
             }
         };
