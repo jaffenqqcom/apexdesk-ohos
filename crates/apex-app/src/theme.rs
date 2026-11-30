@@ -2,7 +2,12 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
 
+// [OHOS PORT BEGIN] A deeper blue reads stronger on this display.
+#[cfg(target_env = "ohos")]
+pub const ACCENT: Color32 = Color32::from_rgb(0x0B, 0x5F, 0xD9);
+#[cfg(not(target_env = "ohos"))]
 pub const ACCENT: Color32 = Color32::from_rgb(0x21, 0x73, 0xE6);
+// [OHOS PORT END]
 pub const SHEET_ACCENT: Color32 = Color32::from_rgb(0x1E, 0x8E, 0x4E);
 pub const DOC_ACCENT: Color32 = Color32::from_rgb(0x2B, 0x5C, 0xC7);
 pub const SLIDES_ACCENT: Color32 = Color32::from_rgb(0xC4, 0x3E, 0x1C);
@@ -81,7 +86,13 @@ pub fn setup(ctx: &egui::Context, contrast: bool, sharp: bool) {
         // Labels and weak text read at 4.5:1 or more (WCAG AA) on the
         // panels and on a selected button's fill; egui's own (140 and 60%
         // of it on dark, 60% of 80 on light) fall short.
+        // [OHOS PORT BEGIN] The antialiased edges read faint on this display,
+        // so the interface text is a step darker here.
+        #[cfg(target_env = "ohos")]
+        let (text, weak) = if dark { (210, 160) } else { (0, 55) };
+        #[cfg(not(target_env = "ohos"))]
         let (text, weak) = if dark { (165, 135) } else { (80, 110) };
+        // [OHOS PORT END]
         v.widgets.noninteractive.fg_stroke.color = Color32::from_gray(text);
         v.weak_text_color = Some(Color32::from_gray(weak));
         if contrast {
