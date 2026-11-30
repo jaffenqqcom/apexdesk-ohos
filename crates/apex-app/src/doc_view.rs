@@ -3203,17 +3203,17 @@ impl DocView {
                 // Only the text; a dotted line where a page ends.
                 if self.embedded {
                     let bottom = if page == last_page { r.max.y.max(viewport.max.y + off.y) } else { r.max.y };
-                    p.rect_filled(Rect::from_x_y_ranges(r.x_range(), r.min.y..=bottom), 0.0, Paper::BG);
+                    p.rect_filled(Rect::from_x_y_ranges(r.x_range(), r.min.y..=bottom), 0.0, Paper::BG());
                     continue;
                 }
-                p.rect_filled(r, 0.0, Paper::BG);
+                p.rect_filled(r, 0.0, Paper::BG());
                 if page > 0 {
                     p.extend(egui::Shape::dashed_line(&[r.left_top(), r.right_top()], Stroke::new(1.0, Color32::from_gray(150)), 4.0, 3.0));
                 }
                 continue;
             }
             p.rect_filled(r.translate(vec2(0.0, 2.0)).expand(1.0), 2.0, shadow);
-            p.rect_filled(r, 0.0, Paper::BG);
+            p.rect_filled(r, 0.0, Paper::BG());
             self.paint_hf_backdrop(p, ui.ctx(), r);
             self.paint_page_extras(p, l, page, r, z);
             if hf_on {
@@ -3257,7 +3257,7 @@ impl DocView {
                 let font = egui::FontId::proportional(caret.height().max(caret.width()) * 0.8);
                 let g = p.layout_no_wrap(self.preedit.clone(), font, Paper::TEXT);
                 let r = Rect::from_min_size(caret.min, g.size());
-                p.rect_filled(r, 0.0, Paper::BG);
+                p.rect_filled(r, 0.0, Paper::BG());
                 p.galley(caret.min, g, Paper::TEXT);
                 p.hline(r.x_range(), r.max.y, Stroke::new(1.0, Paper::TEXT));
             } else {

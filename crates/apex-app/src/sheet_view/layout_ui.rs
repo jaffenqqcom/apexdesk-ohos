@@ -309,7 +309,7 @@ impl SheetView {
                 if pl.numbers.is_some() {
                     let areas: Vec<Rect> = if number.is_some() { pl.areas.iter().map(|a| g.range_rect(sh, a)).collect() } else { Vec::new() };
                     for r in super::print_ui::outside(cells, &areas) {
-                        p.rect_filled(r, 0.0, Paper::BG);
+                        p.rect_filled(r, 0.0, Paper::BG());
                     }
                 }
                 // The paper outside the page's cells.
@@ -320,7 +320,7 @@ impl SheetView {
                     Rect::from_min_max(pos2(cells.max.x, cells.min.y), pos2(rect.max.x, cells.max.y)),
                 ] {
                     if r.is_positive() {
-                        p.rect_filled(r, 0.0, Paper::BG);
+                        p.rect_filled(r, 0.0, Paper::BG());
                     }
                 }
                 let k = g.z * pl.unit;

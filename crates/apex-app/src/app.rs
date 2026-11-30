@@ -3147,6 +3147,7 @@ fn init(ctx: &egui::Context, settings: &Settings, started: Instant) {
     crate::doc_view::set_user_name(&settings.user_name, false);
     crate::read_aloud::set_prefs(&settings.speech_voice, settings.speech_rate);
     theme::setup(ctx, settings.contrast, settings.sharp_text);
+    theme::set_warm_paper(settings.warm_paper);
     apply_theme(ctx, settings.dark);
     theme::set_fades(std::env::var_os("APEXDESK_SCRIPT").is_none() && std::env::var_os("APEXDESK_SCREENSHOT").is_none());
     // Zoom shortcuts act on the document, not on the whole interface.

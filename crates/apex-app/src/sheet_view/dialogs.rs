@@ -1208,7 +1208,7 @@ fn number_tab(ui: &mut egui::Ui, f: &mut FormatDlg, loc: &apex_sheet::Locale, va
         None => (text_value.to_string(), None),
     };
     let color = preview.1.map_or(Paper::TEXT, theme::rgb);
-    egui::Frame::new().fill(Paper::BG).inner_margin(8).corner_radius(3).show(ui, |ui| {
+    egui::Frame::new().fill(Paper::BG()).inner_margin(8).corner_radius(3).show(ui, |ui| {
         ui.set_width(ui.available_width() - 16.0);
         ui.label(RichText::new(if preview.0.is_empty() { " ".into() } else { preview.0 }).color(color).size(15.0));
     });
@@ -1385,7 +1385,7 @@ fn font_tab(ui: &mut egui::Ui, f: &mut FormatDlg) {
     let px = style_pt(st) * PT;
     let (font, synth) = fonts::font_for(st.font.as_deref(), st.bold, st.italic, px.min(40.0));
     let fmt = TextFormat { font_id: font, color: st.color.map_or(Paper::TEXT, theme::rgb), italics: synth, ..Default::default() };
-    egui::Frame::new().fill(Paper::BG).inner_margin(8).corner_radius(3).show(ui, |ui| {
+    egui::Frame::new().fill(Paper::BG()).inner_margin(8).corner_radius(3).show(ui, |ui| {
         ui.set_width(ui.available_width() - 16.0);
         ui.set_min_height(56.0);
         ui.label(LayoutJob::single_section("AaBbCcYyZz 123".into(), fmt));
@@ -1403,7 +1403,7 @@ fn fill_tab(ui: &mut egui::Ui, f: &mut FormatDlg) {
     f.st.fill = c;
     widgets::section(ui, tr("fmtdlg.preview"));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 16.0, 48.0), Sense::hover());
-    ui.painter().rect_filled(rect, 3.0, c.map_or(Paper::BG, theme::rgb));
+    ui.painter().rect_filled(rect, 3.0, c.map_or(Paper::BG(), theme::rgb));
     ui.painter().rect_stroke(rect, 3.0, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, c.map_or(tr("format.no_fill").to_string(), |c| format!("#{c:06X}")), FontId::proportional(13.0), Paper::TEXT);
 }
@@ -1454,7 +1454,7 @@ fn border_tab(ui: &mut egui::Ui, f: &mut FormatDlg) {
             // Preview: click a side to toggle it.
             let (rect, resp) = ui.allocate_exact_size(vec2(200.0, 130.0), Sense::click());
             let p = ui.painter();
-            p.rect_filled(rect, 0.0, Paper::BG);
+            p.rect_filled(rect, 0.0, Paper::BG());
             let inner = rect.shrink(16.0);
             let o = &f.orig.borders;
             let current = [o.top, o.bottom, o.left, o.right, Line::default(), Line::default()];

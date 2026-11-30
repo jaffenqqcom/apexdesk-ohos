@@ -46,7 +46,7 @@ pub(super) fn paint_checkbox(p: &egui::Painter, rect: Rect, st: &CellStyle, chec
         p.line_segment([at(0.22, 0.52), at(0.42, 0.72)], mark);
         p.line_segment([at(0.42, 0.72), at(0.78, 0.3)], mark);
     } else {
-        p.rect_filled(r, round, Paper::BG);
+        p.rect_filled(r, round, Paper::BG());
         p.rect_stroke(r, round, Stroke::new((z * 1.2).max(1.0), ink.gamma_multiply(0.8)), StrokeKind::Inside);
     }
 }

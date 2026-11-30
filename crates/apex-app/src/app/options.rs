@@ -21,6 +21,7 @@ pub(super) struct OptionsDlg {
     dark_canvas: bool,
     contrast: bool,
     sharp_text: bool,
+    warm_paper: bool,
     scroll_speed: f32,
     /// The file types to open with ApexDesk (`default_apps::GROUPS`).
     default_groups: [bool; 4],
@@ -139,6 +140,7 @@ impl App {
             dark_canvas: st.dark_canvas,
             contrast: st.contrast,
             sharp_text: st.sharp_text,
+            warm_paper: st.warm_paper,
             scroll_speed: st.scroll_speed,
             default_groups: super::default_apps_ui::first_choice(),
             default_note: None,
@@ -240,6 +242,11 @@ impl App {
             st.contrast = d.contrast;
             st.sharp_text = d.sharp_text;
             crate::theme::setup(ctx, d.contrast, d.sharp_text);
+        }
+        if st.warm_paper != d.warm_paper {
+            st.warm_paper = d.warm_paper;
+            crate::theme::set_warm_paper(d.warm_paper);
+            ctx.request_repaint();
         }
         st.scroll_speed = d.scroll_speed;
         st.vruler = d.vruler;
@@ -358,6 +365,9 @@ fn general_page(ui: &mut egui::Ui, d: &mut OptionsDlg) {
         ui.end_row();
         ui.label("");
         ui.checkbox(&mut d.sharp_text, tr("options.sharp_text")).on_hover_text(tr("options.sharp_text_tip"));
+        ui.end_row();
+        ui.label("");
+        ui.checkbox(&mut d.warm_paper, tr("options.warm_paper")).on_hover_text(tr("options.warm_paper_tip"));
         ui.end_row();
         ui.label(tr("options.scroll_speed"));
         let (lo, hi) = crate::settings::SCROLL_SPEED;

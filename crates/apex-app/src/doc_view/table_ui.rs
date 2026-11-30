@@ -129,7 +129,7 @@ fn style_preview(ui: &mut egui::Ui, st: &TableStyle, look: TableLook, selected: 
     if selected || resp.hovered() {
         p.rect_stroke(rect.expand(2.0), 3.0, Stroke::new(2.0, v.selection.stroke.color), egui::StrokeKind::Outside);
     }
-    p.rect_filled(rect, 0.0, Paper::BG);
+    p.rect_filled(rect, 0.0, Paper::BG());
     let props = TableProps { look, ..Default::default() };
     let (rows, cols) = (5, 4);
     let (w, h) = ((rect.width() - 4.0) / cols as f32, (rect.height() - 4.0) / rows as f32);

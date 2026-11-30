@@ -620,7 +620,7 @@ pub(super) fn paint_page_deco(p: &egui::Painter, deco: &PageDeco, page: Rect, co
     if deco.is_empty() {
         return;
     }
-    let bg = deco.color.map_or(Paper::BG, theme::rgb);
+    let bg = deco.color.map_or(Paper::BG(), theme::rgb);
     match (deco.color, &deco.gradient) {
         (Some(_), Some(g)) => crate::gradient::paint_rect(p, g, page),
         (Some(_), None) => {

@@ -445,7 +445,7 @@ impl PdfView {
 
     /// The color of the paper under a page (what shows while it is drawn).
     pub(crate) fn paper(&self) -> egui::Color32 {
-        if self.dark() { crate::theme::dark_color(egui::Color32::WHITE) } else { egui::Color32::WHITE }
+        if self.dark() { crate::theme::dark_color(egui::Color32::WHITE) } else { crate::theme::Paper::BG() }
     }
 
     /// Takes the pages the drawing thread finished.

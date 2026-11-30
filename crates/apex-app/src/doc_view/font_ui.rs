@@ -358,7 +358,7 @@ fn preview(ui: &mut egui::Ui, v: &FontVals) {
         let text = if v.all_caps || v.small_caps { super::char_fx::caps(part) } else { part.to_string() };
         job.append(&text, 0.0, f);
     }
-    egui::Frame::new().fill(crate::theme::Paper::BG).stroke(egui::Stroke::new(1.0, egui::Color32::from_gray(180))).inner_margin(10.0).show(ui, |ui| {
+    egui::Frame::new().fill(crate::theme::Paper::BG()).stroke(egui::Stroke::new(1.0, egui::Color32::from_gray(180))).inner_margin(10.0).show(ui, |ui| {
         ui.set_min_size(egui::vec2(ui.available_width(), 50.0));
         ui.centered_and_justified(|ui| ui.label(job));
     });

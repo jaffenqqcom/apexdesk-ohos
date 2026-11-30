@@ -306,7 +306,7 @@ fn ruby_preview(ui: &mut egui::Ui, d: &RubyDlg) {
     let (w, h) = (ui.available_width(), 64.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 2.0, crate::theme::Paper::BG);
+    p.rect_filled(rect, 2.0, crate::theme::Paper::BG());
     p.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, Color32::from_gray(180)), egui::StrokeKind::Inside);
     let base_size = (d.base_hp as f32 / 2.0 * 1.6).clamp(10.0, 32.0);
     let ruby_size = (d.size * 1.6).clamp(5.0, 20.0);

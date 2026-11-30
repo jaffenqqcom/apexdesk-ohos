@@ -62,7 +62,11 @@ impl PageMap {
         let mut mesh = egui::Mesh::with_texture(tex);
         let corners = [(0.0, 0.0, 0.0, 0.0), (self.w, 0.0, 1.0, 0.0), (self.w, self.h, 1.0, 1.0), (0.0, self.h, 0.0, 1.0)];
         for (x, y, u, v) in corners {
-            mesh.vertices.push(egui::epaint::Vertex { pos: self.to_screen(x, y), uv: pos2(u, v), color: Color32::WHITE });
+            // Tinted with the paper colour: a PDF whose own background is pure
+            // white then reads as that paper, while ink and pictures stay as
+            // they are. White when the warm background is off, which changes
+            // nothing.
+            mesh.vertices.push(egui::epaint::Vertex { pos: self.to_screen(x, y), uv: pos2(u, v), color: crate::theme::Paper::BG() });
         }
         mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
         painter.add(egui::Shape::mesh(mesh));

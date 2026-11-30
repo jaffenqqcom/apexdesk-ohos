@@ -402,7 +402,7 @@ fn preview(ui: &mut egui::Ui, eq: &Equation, display: bool) {
     let h = (r.1 + r.2 + 16.0).max(64.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 4.0, crate::theme::Paper::BG);
+    p.rect_filled(rect, 4.0, crate::theme::Paper::BG());
     p.rect_stroke(rect, 4.0, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
     paint_centered(&p, rect, r);
 }

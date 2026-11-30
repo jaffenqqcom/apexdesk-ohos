@@ -348,7 +348,7 @@ impl DocView {
             ui.add_space(18.0);
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - width) / 2.0).max(12.0));
-                let paper = egui::Frame::new().fill(Paper::BG).inner_margin(egui::Margin::symmetric(24, 18)).corner_radius(2.0);
+                let paper = egui::Frame::new().fill(Paper::BG()).inner_margin(egui::Margin::symmetric(24, 18)).corner_radius(2.0);
                 paper.show(ui, |ui| {
                     ui.set_width(width);
                     ui.vertical(|ui| {

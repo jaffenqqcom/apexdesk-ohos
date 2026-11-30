@@ -83,6 +83,8 @@ pub struct Settings {
     pub contrast: bool,
     /// Glyphs on whole pixels: sharper text, slightly less even spacing.
     pub sharp_text: bool,
+    /// Pages drawn on warm paper instead of white.
+    pub warm_paper: bool,
     /// The vertical ruler shows in the draft view of documents too.
     pub vruler: bool,
     pub draft_vruler: bool,
@@ -273,6 +275,7 @@ impl Default for Settings {
             dark_canvas: false,
             contrast: false,
             sharp_text: false,
+            warm_paper: false,
             vruler: true,
             draft_vruler: false,
             scroll_speed: 1.0,
@@ -509,6 +512,7 @@ impl Settings {
                 "dark_canvas" => s.dark_canvas = v.trim() == "1",
                 "contrast" => s.contrast = v.trim() == "1",
                 "sharp_text" => s.sharp_text = v.trim() == "1",
+                "warm_paper" => s.warm_paper = v.trim() == "1",
                 "vruler" => s.vruler = v.trim() == "1",
                 "draft_vruler" => s.draft_vruler = v.trim() == "1",
                 "scroll_speed" => s.scroll_speed = v.trim().parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(1.0).clamp(SCROLL_SPEED.0, SCROLL_SPEED.1),
@@ -622,6 +626,7 @@ impl Settings {
         out.push_str(&format!("dark_canvas={}\n", self.dark_canvas as u8));
         out.push_str(&format!("contrast={}\n", self.contrast as u8));
         out.push_str(&format!("sharp_text={}\n", self.sharp_text as u8));
+        out.push_str(&format!("warm_paper={}\n", self.warm_paper as u8));
         out.push_str(&format!("vruler={}\n", self.vruler as u8));
         out.push_str(&format!("draft_vruler={}\n", self.draft_vruler as u8));
         out.push_str(&format!("scroll_speed={}\n", self.scroll_speed));

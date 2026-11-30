@@ -2046,7 +2046,7 @@ impl SheetView {
             set_caret_end(ui.ctx(), id, &self.buf);
             self.caret_to_end = false;
         }
-        ui.painter().rect_filled(rect.expand(1.0), 0.0, Paper::BG);
+        ui.painter().rect_filled(rect.expand(1.0), 0.0, Paper::BG());
         self.editor_rect = Some(rect);
         let lf = font.clone();
         let ghost_font = font.clone();
@@ -2071,7 +2071,7 @@ impl SheetView {
             .desired_width(w)
             .lock_focus(true)
             .event_filter(EDITOR_KEYS)
-            .background_color(Paper::BG);
+            .background_color(Paper::BG());
         // As `ui.put`, with selected text that can be dragged.
         let drag = crate::edit_drag::begin(ui, id);
         let builder = egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown));
@@ -2103,7 +2103,7 @@ impl SheetView {
         let sh = self.sh();
         // The cells go dark with the dark workspace (screen only).
         let mark = theme::canvas_mark(painter);
-        painter.rect_filled(g.view, 0.0, Paper::BG);
+        painter.rect_filled(g.view, 0.0, Paper::BG());
         self.paint_background(painter, g);
         // No more than a screen could show: a file may freeze a million.
         let frozen_cols: Vec<u32> = (g.top.col..g.fc).take(4096).collect();
@@ -2198,7 +2198,7 @@ impl SheetView {
         // Merged areas cover the grid lines inside them.
         for m in &merges {
             let rr = g.range_rect(sh, m);
-            let fill = sh.get(m.start).and_then(|c| self.wb.styles.get(c.style).fill).map_or(Paper::BG, theme::rgb);
+            let fill = sh.get(m.start).and_then(|c| self.wb.styles.get(c.style).fill).map_or(Paper::BG(), theme::rgb);
             p.rect_filled(rr.shrink(0.5), 0.0, fill);
             if grid_lines {
                 p.rect_stroke(rr, 0.0, grid, StrokeKind::Inside);
@@ -2361,7 +2361,7 @@ impl SheetView {
             };
             if clip_rect.max.x > rect.max.x {
                 // Hide the grid lines under the spilled text.
-                p.rect_filled(Rect::from_min_max(pos2(rect.max.x - 1.0, rect.min.y + 0.5), pos2(clip_rect.max.x - 1.0, rect.max.y - 1.0)), 0.0, Paper::BG);
+                p.rect_filled(Rect::from_min_max(pos2(rect.max.x - 1.0, rect.min.y + 0.5), pos2(clip_rect.max.x - 1.0, rect.max.y - 1.0)), 0.0, Paper::BG());
             }
             let at = pos2(x, y.max(rect.min.y));
             // Text inside its cell keeps the pane's clip: a clip per cell
@@ -2454,7 +2454,7 @@ impl SheetView {
         // Preview of the formula bar edit inside the cell.
         if self.edit.is_some_and(|e| e.origin == EditOrigin::Bar) {
             let cr = g.cell_rect(sh, self.cursor);
-            p.rect_filled(cr.shrink(1.0), 0.0, Paper::BG);
+            p.rect_filled(cr.shrink(1.0), 0.0, Paper::BG());
             let job = cell_job(&self.buf, &CellStyle::default(), Paper::TEXT, g.z, None);
             let gal = p.layout_job(job);
             p.with_clip_rect(cr).galley(pos2(cr.min.x + 3.0, cr.max.y - gal.size().y - 1.0), gal, Paper::TEXT);

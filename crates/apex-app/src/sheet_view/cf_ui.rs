@@ -323,7 +323,7 @@ fn style_preview(ui: &mut egui::Ui, st: &CfStyle, size: Vec2) {
     let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
     widgets::name(&resp, egui::WidgetType::Label, &format!("{} {}", tr("cf.preview"), style_words(st)), None);
     let p = ui.painter();
-    p.rect_filled(r, 0.0, st.fill.map_or(Paper::BG, theme::rgb));
+    p.rect_filled(r, 0.0, st.fill.map_or(Paper::BG(), theme::rgb));
     p.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::from_gray(170)), StrokeKind::Inside);
     if st.is_empty() {
         p.text(r.center(), egui::Align2::CENTER_CENTER, tr("cf.no_format"), FontId::proportional(12.0), Color32::from_gray(120));

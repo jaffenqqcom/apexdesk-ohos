@@ -14,8 +14,30 @@ pub const NOTE_ACCENT: Color32 = Color32::from_rgb(0x7A, 0x4F, 0xB8);
 /// paper; only the chrome follows the dark/light theme.
 pub struct Paper;
 
+/// The page colour drawn while the warm paper option is on: a soft beige that
+/// reads easier than pure white on a bright panel.
+const WARM_PAPER_BG: Color32 = Color32::from_rgb(0xE9, 0xE7, 0xDE);
+
+static WARM_PAPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether pages are drawn on warm paper instead of white.
+pub fn warm_paper() -> bool {
+    WARM_PAPER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Turns the warm paper on or off; the pages take it on the next frame.
+pub fn set_warm_paper(on: bool) {
+    WARM_PAPER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Paper {
-    pub const BG: Color32 = Color32::WHITE;
+    /// The page and panel background: white, or the warm tone when the option
+    /// is on. A function rather than a constant, because the option changes
+    /// while the program runs.
+    #[allow(non_snake_case)]
+    pub fn BG() -> Color32 {
+        if warm_paper() { WARM_PAPER_BG } else { Color32::WHITE }
+    }
     pub const TEXT: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
     pub const GRID: Color32 = Color32::from_rgb(0xE1, 0xE3, 0xE6);
     pub const SELECTION: Color32 = Color32::from_rgba_premultiplied(0x10, 0x3A, 0x70, 0x30);

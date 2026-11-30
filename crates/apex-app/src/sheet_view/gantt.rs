@@ -162,7 +162,7 @@ pub(super) struct Look {
 
 impl Look {
     pub fn paper(header: Color32) -> Look {
-        Look { bg: theme::Paper::BG, text: theme::Paper::TEXT, weak: Color32::from_gray(110), grid: theme::Paper::GRID, header, head_text: if header.intensity() < 0.5 { Color32::from_gray(225) } else { theme::Paper::TEXT }, nonwork: Color32::from_rgb(0xF1, 0xF2, 0xF5) }
+        Look { bg: theme::Paper::BG(), text: theme::Paper::TEXT, weak: Color32::from_gray(110), grid: theme::Paper::GRID, header, head_text: if header.intensity() < 0.5 { Color32::from_gray(225) } else { theme::Paper::TEXT }, nonwork: Color32::from_rgb(0xF1, 0xF2, 0xF5) }
     }
 }
 
