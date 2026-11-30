@@ -923,12 +923,28 @@ impl PrintDialog {
 /// Prints a PDF: writes it to a temporary file and hands it to the
 /// printer.
 pub fn print(bytes: Vec<u8>, printer: &str, copies: u32, sides: Sides) -> Result<(), String> {
+    // [OHOS PORT BEGIN] The system print page is opened asynchronously and
+    // reads this file until it closes, so the name must not collide with the
+    // previous job and the file is removed by the print thread, not here.
+    #[cfg(target_env = "ohos")]
+    let path = apex_io::safe_path::private_temp_dir("apexdesk-print", 0)
+        .map_err(|e| e.to_string())?
+        .join(format!("document-{}", apex_io::safe_path::random_token()))
+        .with_extension("pdf");
+    #[cfg(not(target_env = "ohos"))]
     let path = apex_io::safe_path::private_temp_dir("apexdesk-print", 0).map_err(|e| e.to_string())?.join("document").with_extension("pdf");
+    // [OHOS PORT END]
     apex_fs::write(&path, bytes).map_err(|e| e.to_string())?;
     let r = send_to_printer(printer, copies, sides, &path);
     // lp copies the file into the spool before returning, and on Windows
     // its pages were read before.
+    #[cfg(not(target_env = "ohos"))]
     apex_fs::remove_file(&path).ok();
+    // A hand-over that never started is nobody else's file to remove.
+    #[cfg(target_env = "ohos")]
+    if r.is_err() {
+        apex_fs::remove_file(&path).ok();
+    }
     r
 }
 

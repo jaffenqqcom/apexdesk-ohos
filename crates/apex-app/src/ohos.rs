@@ -259,7 +259,15 @@ pub fn print_pdf(path: &std::path::Path) -> Result<(), String> {
     std::thread::Builder::new()
         .name("print-dialog".into())
         .spawn(move || {
-            let result = files::run_future(async move { app.print_files(vec![path]).await });
+            // The bridge copies the path, so the local one stays here to be
+            // removed once the system print page has closed.
+            let handed = path.clone();
+            let result = files::run_future(async move { app.print_files(vec![handed]).await });
+            // The page reads the file until it closes, so the temporary PDF is
+            // removed after the call answers, not when it starts.
+            if let Err(e) = apex_fs::remove_file(&path) {
+                log::warn!("[apex-ohos] the printed PDF {path} could not be removed: {e}");
+            }
             match result {
                 Ok(accepted) => log::info!("[apex-ohos] the print dialog finished (accepted={accepted})"),
                 Err(e) => log::warn!("[apex-ohos] the print dialog failed: {e}"),
