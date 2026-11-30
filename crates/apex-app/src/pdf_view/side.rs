@@ -46,7 +46,7 @@ impl PdfView {
                 if engine::available() {
                     self.want(&ctx, i, THUMB_PX);
                     if let Some(t) = self.thumbs.get(&i) {
-                        map.paint_texture(&painter, t.handle.id());
+                        map.paint_texture(&painter, t.handle.id(), self.paper());
                     }
                 } else if let Some(p) = self.text.page(i) {
                     super::simple::paint(ui, &painter, p, &map);
@@ -58,7 +58,7 @@ impl PdfView {
                     if engine::available()
                         && let Some(t) = self.thumbs.get(&i)
                     {
-                        map.paint_texture(&painter, t.handle.id());
+                        map.paint_texture(&painter, t.handle.id(), self.paper());
                     }
                 }
                 painter.rect_stroke(rect, 0.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { crate::theme::ACCENT } else { Color32::from_gray(150) }), egui::StrokeKind::Outside);

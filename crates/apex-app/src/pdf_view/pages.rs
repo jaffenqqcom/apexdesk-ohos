@@ -58,15 +58,16 @@ impl PageMap {
     }
 
     /// Paints a texture of the page (drawn upright) turned as the view.
-    pub fn paint_texture(&self, painter: &egui::Painter, tex: egui::TextureId) {
+    ///
+    /// The texture is tinted with the paper colour drawn under it: a page
+    /// whose own background is pure white then reads as that paper, while ink
+    /// and pictures stay as they are. Using one colour for both keeps the
+    /// page from turning out lighter than the sheet it sits on.
+    pub fn paint_texture(&self, painter: &egui::Painter, tex: egui::TextureId, paper: Color32) {
         let mut mesh = egui::Mesh::with_texture(tex);
         let corners = [(0.0, 0.0, 0.0, 0.0), (self.w, 0.0, 1.0, 0.0), (self.w, self.h, 1.0, 1.0), (0.0, self.h, 0.0, 1.0)];
         for (x, y, u, v) in corners {
-            // Tinted with the paper colour: a PDF whose own background is pure
-            // white then reads as that paper, while ink and pictures stay as
-            // they are. White when the warm background is off, which changes
-            // nothing.
-            mesh.vertices.push(egui::epaint::Vertex { pos: self.to_screen(x, y), uv: pos2(u, v), color: crate::theme::Paper::BG() });
+            mesh.vertices.push(egui::epaint::Vertex { pos: self.to_screen(x, y), uv: pos2(u, v), color: paper });
         }
         mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
         painter.add(egui::Shape::mesh(mesh));
@@ -210,7 +211,8 @@ impl PdfView {
     fn page_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, i: usize, rect: Rect, z: f32, ppp: f32) {
         let painter = ui.painter_at(rect.expand(4.0));
         painter.rect_filled(rect.translate(vec2(2.0, 3.0)), 0.0, Color32::from_black_alpha(50));
-        painter.rect_filled(rect, 0.0, self.paper());
+        let paper = self.paper();
+        painter.rect_filled(rect, 0.0, paper);
         let map = self.map_of(i, rect, z);
         // Drawn by pdfium: at the width shown, in steps (so zooming
         // doesn't ask for every size).
@@ -223,10 +225,10 @@ impl PdfView {
             let px = px.clamp(64.0, cap) as u32;
             self.want(ctx, i, px);
             if let Some(t) = self.tex.get(&i) {
-                map.paint_texture(&painter, t.handle.id());
+                map.paint_texture(&painter, t.handle.id(), paper);
                 drawn = true;
             } else if let Some(t) = self.thumbs.get(&i) {
-                map.paint_texture(&painter, t.handle.id());
+                map.paint_texture(&painter, t.handle.id(), paper);
                 drawn = true;
             }
         }

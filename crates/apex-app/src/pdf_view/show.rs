@@ -77,7 +77,7 @@ impl PdfView {
             let px = ((map.w * z * ctx.pixels_per_point()) / 64.0).ceil() * 64.0;
             self.want(&ctx, next, px.clamp(64.0, 6000.0) as u32);
             if let Some(t) = self.tex.get(&next) {
-                map.paint_texture(&painter, t.handle.id());
+                map.paint_texture(&painter, t.handle.id(), self.paper());
                 drawn = true;
             }
         }

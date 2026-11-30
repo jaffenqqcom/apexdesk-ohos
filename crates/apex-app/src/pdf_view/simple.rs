@@ -50,7 +50,8 @@ pub fn paint(ui: &egui::Ui, painter: &egui::Painter, p: &Page, map: &PageMap) {
                 // Pictures turn with the page.
                 let sub = PageMap { rect: r, z: 1.0, w: r.width(), h: r.height(), turn: map.turn };
                 let sub = if map.turn % 2 == 1 { PageMap { w: r.height(), h: r.width(), ..sub } } else { sub };
-                sub.paint_texture(painter, t.id());
+                // A picture inside the page keeps its own colours.
+                sub.paint_texture(painter, t.id(), Color32::WHITE);
             }
             None => {
                 painter.rect_filled(r, 0.0, Color32::from_gray(230));
