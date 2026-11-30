@@ -383,6 +383,12 @@ const SHORTCUT_NEW_SHEET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::CO
 const SHORTCUT_OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SHORTCUT_SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SHORTCUT_SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+
+/// How many characters of a file name an unsaved dialog shows before the name
+/// is shortened in the middle.
+const UNSAVED_NAME_CHARS: usize = 48;
+/// The same for the list of several unsaved files, which a bullet indents.
+const UNSAVED_LIST_CHARS: usize = 44;
 const SHORTCUT_PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
 const SHORTCUT_CLOSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
 const SHORTCUT_QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
@@ -2181,25 +2187,9 @@ impl App {
             self.unsaved_all(ctx, &modified);
             return;
         }
-        let name = self.tabs[idx].name();
-        let mut choice = None;
-        egui::Modal::new(egui::Id::new("unsaved")).show(ctx, |ui| {
-            ui.set_max_width(380.0);
-            ui.heading(tr("unsaved.title"));
-            ui.add_space(6.0);
+        let name = widgets::elide_middle(&self.tabs[idx].name(), UNSAVED_NAME_CHARS);
+        let choice = widgets::unsaved_dialog(ctx, "unsaved", tr("unsaved.title"), tr("unsaved.save"), tr("unsaved.discard"), tr("unsaved.cancel"), 380.0, |ui| {
             ui.label(trf("unsaved.body", &[("file", &name)]));
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.add(widgets::primary_button(tr("unsaved.save"))).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                    choice = Some(0);
-                }
-                if ui.button(tr("unsaved.discard")).clicked() {
-                    choice = Some(1);
-                }
-                if ui.button(tr("unsaved.cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    choice = Some(2);
-                }
-            });
         });
         match choice {
             Some(0) => {
@@ -2235,28 +2225,15 @@ impl App {
     /// The question when the window closes with several files changed:
     /// save them all, none, or don't close (not one question per file).
     fn unsaved_all(&mut self, ctx: &egui::Context, names: &[String]) {
-        let mut choice = None;
-        egui::Modal::new(egui::Id::new("unsaved_all")).show(ctx, |ui| {
-            ui.set_max_width(380.0);
-            ui.heading(tr("unsaved.title"));
-            ui.add_space(6.0);
+        let choice = widgets::unsaved_dialog(ctx, "unsaved_all", tr("unsaved.title"), tr("unsaved.save_all"), tr("unsaved.discard"), tr("unsaved.cancel"), 380.0, |ui| {
             ui.label(tr("unsaved.body_many"));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
                 for n in names {
-                    ui.label(format!("•  {n}"));
-                }
-            });
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.add(widgets::primary_button(tr("unsaved.save_all"))).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                    choice = Some(0);
-                }
-                if ui.button(tr("unsaved.discard")).clicked() {
-                    choice = Some(1);
-                }
-                if ui.button(tr("unsaved.cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    choice = Some(2);
+                    ui.horizontal(|ui| {
+                        ui.label("•");
+                        ui.add(egui::Label::new(widgets::elide_middle(n, UNSAVED_LIST_CHARS)).wrap());
+                    });
                 }
             });
         });

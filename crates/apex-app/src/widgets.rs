@@ -425,6 +425,76 @@ pub fn primary_button<'a>(text: impl Into<String>) -> egui::Button<'a> {
     egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(theme::ACCENT)
 }
 
+/// The foot of a dialog. The buttons read left to right in the order given,
+/// so the last one ends up at the right edge, as the cancel button does in
+/// every dialog here. `primary` is filled with the accent and is what Enter
+/// presses. `focus` gives it the keyboard focus (the frame a dialog opens).
+/// Returns the index of the button clicked.
+fn dialog_foot(ui: &mut egui::Ui, labels: &[&str], primary: usize, enabled: bool, focus: bool) -> Option<usize> {
+    let mut hit = None;
+    ui.add_space(10.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        for (i, label) in labels.iter().enumerate().rev() {
+            let resp = if i == primary {
+                ui.add_enabled(enabled, primary_button(*label))
+            } else {
+                ui.button(*label)
+            };
+            if i == primary && focus && enabled {
+                resp.request_focus();
+            }
+            if resp.clicked() {
+                hit = Some(i);
+            }
+        }
+    });
+    hit
+}
+
+/// The question asked before unsaved work is thrown away: save it, don't save
+/// it, or stay where you are. Same shape as every other dialog: fixed width,
+/// title one step above the body, the three buttons reading left to right,
+/// the first filled with the accent and focused, Enter pressing it and Escape
+/// the last one.
+///
+/// Returns 0, 1 or 2 for the button chosen, or `None` while undecided.
+pub fn unsaved_dialog(ctx: &egui::Context, id: &str, title: &str, first: &str, second: &str, third: &str, width: f32, content: impl FnOnce(&mut egui::Ui)) -> Option<usize> {
+    let dialog_id = egui::Id::new(("unsaved_dialog", id));
+    // The primary button takes the keyboard focus the first frame the dialog
+    // is up, so Enter presses it and its focus ring shows where Enter goes.
+    // A dialog that was not shown on the pass before has just been opened.
+    let pass = ctx.cumulative_pass_nr();
+    let seen = dialog_id.with("pass");
+    let fresh = ctx.data(|d| d.get_temp::<u64>(seen)).unwrap_or(0) + 1 < pass;
+    ctx.data_mut(|d| d.insert_temp(seen, pass));
+    let mut answer = None;
+    // Narrowed to the window like every other dialog: on a phone-sized screen
+    // a fixed width would run off the edge.
+    let room = dialog_room(ctx);
+    let m = egui::Modal::new(dialog_id).show(ctx, |ui| {
+        ui.set_width(width.min(room.x));
+        ui.add(egui::Label::new(RichText::new(title).size(DIALOG_TITLE_SIZE).strong()).wrap());
+        ui.add_space(8.0);
+        content(ui);
+        if let Some(i) = dialog_foot(ui, &[first, second, third], 0, true, fresh) {
+            answer = Some(i);
+        }
+    });
+    if answer.is_none() && m.is_top_modal {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            answer = Some(2);
+        } else if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            answer = Some(0);
+        }
+    }
+    // A dialog opened again is a fresh one: the primary button gets the focus
+    // once more, even if it was closed only a frame or two ago.
+    if answer.is_some() {
+        ctx.data_mut(|d| d.remove_temp::<u64>(seen));
+    }
+    answer
+}
+
 /// How much smaller than the room a scrolled dialog's content gets before
 /// it stops scrolling: near the edge it would go back and forth.
 const SCROLL_SLACK: f32 = 24.0;
@@ -508,10 +578,10 @@ fn dialog_frame(ctx: &egui::Context, id: &str, title: &str, width: f32, buttons:
         // its field) keep their width and the dialog scrolls sideways:
         // wrapped, their labels would break letter by letter.
         ui.set_width(width.min(room.x));
-        let head = ui.add(egui::Label::new(RichText::new(title).heading()).wrap()).rect.height();
+        let head = ui.add(egui::Label::new(RichText::new(title).size(DIALOG_TITLE_SIZE).strong()).wrap()).rect.height();
         ui.add_space(8.0);
         // A title on more lines than one (a phone) leaves less room.
-        let line = ui.style().text_styles.get(&egui::TextStyle::Heading).map_or(20.0, |f| f.size) * 1.3;
+        let line = DIALOG_TITLE_SIZE * 1.3;
         let mut room = vec2(room.x, room.y - (head - line).max(0.0));
         // What the title, the buttons and the frame took, measured the frame
         // before, rather than guessed.
@@ -549,25 +619,23 @@ fn dialog_frame(ctx: &egui::Context, id: &str, title: &str, width: f32, buttons:
                 ui.ctx().request_discard("a dialog wider than the window");
             }
         }
-        ui.add_space(10.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (ok, ok_enabled, cancel) = match buttons {
-                Buttons::Close => {
-                    if ui.add(primary_button(tr("dialog.close"))).clicked() {
-                        res = DialogResult::Cancel;
-                    }
-                    return;
+        match buttons {
+            Buttons::Close => {
+                if let Some(_) = dialog_foot(ui, &[tr("dialog.close")], 0, true, false) {
+                    res = DialogResult::Cancel;
                 }
-                Buttons::OkCancel => (tr("dialog.ok"), true, tr("unsaved.cancel")),
-                Buttons::Named { ok, ok_enabled, cancel } => (ok, ok_enabled, cancel),
-            };
-            if ui.button(cancel).clicked() {
-                res = DialogResult::Cancel;
             }
-            if ui.add_enabled(ok_enabled, primary_button(ok)).clicked() {
-                res = DialogResult::Ok;
+            Buttons::OkCancel => {
+                if let Some(i) = dialog_foot(ui, &[tr("dialog.ok"), tr("unsaved.cancel")], 0, true, false) {
+                    res = if i == 0 { DialogResult::Ok } else { DialogResult::Cancel };
+                }
             }
-        });
+            Buttons::Named { ok, ok_enabled, cancel } => {
+                if let Some(i) = dialog_foot(ui, &[ok, cancel], 0, ok_enabled, false) {
+                    res = if i == 0 { DialogResult::Ok } else { DialogResult::Cancel };
+                }
+            }
+        }
     });
     // Centered by its size of the frame before: a new size is shown
     // only once laid out again, so the dialog doesn't jump.
@@ -596,6 +664,35 @@ fn dialog_frame(ctx: &egui::Context, id: &str, title: &str, width: f32, buttons:
 
 /// Width of the label column of a [`form`].
 pub const FORM_LABEL_W: f32 = 150.0;
+
+/// A dialog title: one step above the body text (13), not two, so the
+/// question and its text read as one block.
+pub const DIALOG_TITLE_SIZE: f32 = 16.0;
+
+/// A name shortened in the middle, its extension kept: a long file name
+/// stays readable in a dialog instead of wrapping over three lines.
+pub fn elide_middle(name: &str, max: usize) -> String {
+    let count = name.chars().count();
+    if count <= max || max < 12 {
+        return name.to_owned();
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.chars().count() <= 8 => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let keep = max.saturating_sub(1 + ext.chars().count());
+    if keep < 6 {
+        return name.to_owned();
+    }
+    let head = keep * 2 / 3;
+    let tail = keep - head;
+    let mut out: String = stem.chars().take(head).collect();
+    out.push('…');
+    let rest: String = stem.chars().rev().take(tail).collect::<Vec<_>>().into_iter().rev().collect();
+    out.push_str(&rest);
+    out.push_str(&ext);
+    out
+}
 
 /// Width of the page list of a [`nav_dialog`].
 const NAV_W: f32 = 180.0;
