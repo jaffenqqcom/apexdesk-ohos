@@ -166,6 +166,9 @@ impl App {
         for (idx, r) in todo {
             match r {
                 Request::Convert => self.convert_pdf(idx),
+                // No printer name: the file went to the system print page, which
+                // owns the choice (HarmonyOS).
+                Request::Printed(Ok(printer)) if printer.is_empty() => self.notify(Notice::info(tr("print.handed_over"))),
                 Request::Printed(Ok(printer)) => self.notify(Notice::info(trf("print.sent", &[("printer", &printer)]))),
                 Request::Printed(Err(e)) => self.notify(Notice::error(trf("print.failed", &[("error", &e)]))),
                 Request::Sign(field) => {

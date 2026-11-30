@@ -412,6 +412,16 @@ pub(crate) fn list_printers() -> (Vec<String>, Option<String>) {
     (Vec::new(), None)
 }
 
+// [OHOS PORT BEGIN] HarmonyOS has no printer list to read: the file goes to
+// the system's own print page, and the printer is chosen there, so the dialog
+// must not wait for a printer to appear or printing stays disabled forever.
+/// Whether the dialog asks the person to pick a printer.
+#[cfg(target_env = "ohos")]
+pub(crate) const PICKS_PRINTER: bool = false;
+#[cfg(not(target_env = "ohos"))]
+pub(crate) const PICKS_PRINTER: bool = true;
+// [OHOS PORT END]
+
 /// HarmonyOS has no CUPS client; the PDF goes to the system print dialog
 /// (Print Kit) through the `ohos.print` bridge plugin.
 #[cfg(target_env = "ohos")]
@@ -669,10 +679,13 @@ impl PrintDialog {
         ui.add_space(24.0);
         ui.separator();
         ui.horizontal(|ui| {
-            let can_print = pages.is_some() && n > 0 && !self.printers.is_empty();
+            // Without a printer to pick (HarmonyOS), the system print page is
+            // the choice, so only the pages have to be there.
+            let can_print = pages.is_some() && n > 0 && (!PICKS_PRINTER || !self.printers.is_empty());
             if !self.export && ui.add_enabled(can_print, egui::Button::new(RichText::new(tr("print.print")).strong())).clicked() {
-                if let (Some(pages), Some(printer)) = (pages.clone(), self.printers.get(self.printer)) {
-                    *action = Some(PrintAction::Print { printer: printer.clone(), copies: self.copies, pages, layout: self.layout });
+                let chosen = if PICKS_PRINTER { self.printers.get(self.printer).cloned() } else { Some(String::new()) };
+                if let (Some(pages), Some(printer)) = (pages.clone(), chosen) {
+                    *action = Some(PrintAction::Print { printer, copies: self.copies, pages, layout: self.layout });
                 }
             }
             let mut text = RichText::new(format!("{}…", tr("print.export_pdf")));
@@ -696,7 +709,16 @@ impl PrintDialog {
 
     /// The printer and the number of copies.
     fn printer_ui(&mut self, ui: &mut egui::Ui) {
+        // [OHOS PORT BEGIN] The printer, the copies and the paper are chosen
+        // in the system's print page, so the dialog only says where printing
+        // goes.
         crate::widgets::section(ui, tr("print.printer"));
+        if !PICKS_PRINTER {
+            ui.add(egui::Label::new(RichText::new(tr("print.system_page")).weak().small()).wrap());
+            ui.add_space(4.0);
+            return;
+        }
+        // [OHOS PORT END]
         // One height whatever shows: what is below stays put once the
         // printers are found (the no-printers note takes two lines).
         ui.horizontal(|ui| {
@@ -741,17 +763,22 @@ impl PrintDialog {
                 })
                 .response
             });
-            crate::widgets::form_row(ui, tr("print.sides"), |ui| {
-                crate::widgets::combo_name(
-                    egui::ComboBox::from_id_salt("print_sides").width(150.0).selected_text(tr(self.layout.sides.key())).show_ui(ui, |ui| {
-                        for s in Sides::ALL {
-                            ui.selectable_value(&mut self.layout.sides, s, tr(s.key()));
-                        }
-                    }),
-                    tr("print.sides"),
-                )
-                .response
-            });
+            // [OHOS PORT BEGIN] The system print page asks for the sides
+            // itself; the one here would never be used.
+            if PICKS_PRINTER {
+                crate::widgets::form_row(ui, tr("print.sides"), |ui| {
+                    crate::widgets::combo_name(
+                        egui::ComboBox::from_id_salt("print_sides").width(150.0).selected_text(tr(self.layout.sides.key())).show_ui(ui, |ui| {
+                            for s in Sides::ALL {
+                                ui.selectable_value(&mut self.layout.sides, s, tr(s.key()));
+                            }
+                        }),
+                        tr("print.sides"),
+                    )
+                    .response
+                });
+            }
+            // [OHOS PORT END]
         });
         if ui.checkbox(&mut self.layout.booklet, tr("print.booklet")).on_hover_text(tr("print.booklet_tip")).changed() {
             booklet_sides(&mut self.layout, &mut self.sides_before_booklet);

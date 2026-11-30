@@ -134,6 +134,9 @@ impl App {
                 Err(e) => Notice::error(trf("error.save", &[("error", &e.to_string())])),
             },
             PdfDest::Printer { printer, copies, sides } => match crate::print::print(bytes, printer, *copies, *sides) {
+                // No printer name: the file went to the system print page, which
+                // owns the choice (HarmonyOS).
+                Ok(()) if printer.is_empty() => Notice::info(tr("print.handed_over")),
                 Ok(()) => Notice::info(trf("print.sent", &[("printer", printer)])),
                 Err(e) => Notice::error(trf("print.failed", &[("error", &e)])),
             },

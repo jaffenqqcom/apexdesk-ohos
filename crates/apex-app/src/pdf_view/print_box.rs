@@ -44,6 +44,14 @@ impl PdfView {
         let res = widgets::dialog(ctx, "pdf_print", tr("print.title"), 380.0, |ui| {
             widgets::form(ui, "pdf_print_form", |ui| {
                 widgets::form_row(ui, tr("print.printer"), |ui| {
+                    // [OHOS PORT BEGIN] HarmonyOS picks the printer in the
+                    // system print page; there is no list to wait for.
+                    if !crate::print::PICKS_PRINTER {
+                        ui.set_max_width(240.0);
+                        ui.add(egui::Label::new(tr("print.system_page")).wrap());
+                        return;
+                    }
+                    // [OHOS PORT END]
                     // Room for the message of two lines from the start: the
                     // buttons don't move when the printers are found.
                     ui.set_min_height(2.0 * ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y);
@@ -73,18 +81,23 @@ impl PdfView {
                     }
                 });
                 ui.end_row();
-                widgets::form_row(ui, tr("print.copies"), |ui| ui.add(egui::DragValue::new(&mut b.copies).range(1..=999)));
-                ui.end_row();
-                widgets::form_row(ui, tr("print.sides"), |ui| {
-                    egui::ComboBox::from_id_salt("pdf_sides").width(200.0).selected_text(tr(b.sides.key())).show_ui(ui, |ui| {
-                        // Both sides by hand needs our own pages; the file
-                        // goes to the printer as it is.
-                        for s in [Sides::One, Sides::LongEdge, Sides::ShortEdge] {
-                            ui.selectable_value(&mut b.sides, s, tr(s.key()));
-                        }
+                // [OHOS PORT BEGIN] The system print page asks for the copies
+                // and the sides itself; the ones here would never be used.
+                if crate::print::PICKS_PRINTER {
+                    widgets::form_row(ui, tr("print.copies"), |ui| ui.add(egui::DragValue::new(&mut b.copies).range(1..=999)));
+                    ui.end_row();
+                    widgets::form_row(ui, tr("print.sides"), |ui| {
+                        egui::ComboBox::from_id_salt("pdf_sides").width(200.0).selected_text(tr(b.sides.key())).show_ui(ui, |ui| {
+                            // Both sides by hand needs our own pages; the file
+                            // goes to the printer as it is.
+                            for s in [Sides::One, Sides::LongEdge, Sides::ShortEdge] {
+                                ui.selectable_value(&mut b.sides, s, tr(s.key()));
+                            }
+                        });
                     });
-                });
-                ui.end_row();
+                    ui.end_row();
+                }
+                // [OHOS PORT END]
             });
             if b.bad_pages {
                 ui.colored_label(ui.visuals().error_fg_color, tr("pdf.split_bad"));
@@ -94,7 +107,8 @@ impl PdfView {
             }
         });
         match res {
-            DialogResult::Ok if !b.printer.is_empty() => {
+            // Without a printer to pick, the system print page is the choice.
+            DialogResult::Ok if !crate::print::PICKS_PRINTER || !b.printer.is_empty() => {
                 let n = self.sizes.1.len();
                 let bytes = if b.pages.trim().is_empty() {
                     self.doc.to_bytes()
