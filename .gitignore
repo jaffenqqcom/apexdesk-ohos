@@ -2,7 +2,6 @@
 /target
 /.claude/
 /dist
-__pycache__/# HarmonyOS port: build outputs, the staged ArkTS packages, signing material
 /target-linux-check
 /packaging/ohos/hap/entry/build
 /packaging/ohos/hap/entry/.cxx
@@ -14,6 +13,4 @@ __pycache__/# HarmonyOS port: build outputs, the staged ArkTS packages, signing 
 /packaging/ohos/hap/signing
 /target/ohos-arkts
 /target/backup-libs
-/CRASH-*
 CODEBUDDY.md
-.tmp-pylib/*
