@@ -80,6 +80,25 @@ every glyph `font.rs` draws to a pool of threads (which also needs a
 flush). `allocate_glyph_uncached()` asks for none (`num_threads: 0`), so
 glyphs are drawn as before.
 
+**Text measured without bitmaps.** `LayoutJob::glyph_bitmaps` (default
+`true`) lays text out — rows, advances, positions — without turning each
+glyph into a bitmap in the atlas. The metrics are the same, so page breaks,
+the caret and hit testing do not notice; only drawing needs the bitmaps. A
+document used to rasterize every glyph of its whole length on every zoom
+step; now the text off screen is only measured.
+
+**Render settings built once.** `RenderSettings::default()` asks the
+platform for its core count, which costs about a millisecond on HarmonyOS.
+Built per glyph, a new font size — which every zoom step brings for a whole
+page of glyphs — paid that once per glyph: a zoom step of a 144-paragraph
+document took 600 ms. The settings never change, so they live in a
+`OnceLock`; that step now takes 17 ms.
+
+**A capped font atlas.** `TextureAtlas::max_height()` stops at 4096 rows
+(about 128 MB at 8k wide). Each zoom step brings a font size of its own and
+the atlas keeps them all; the GPU's limit would let it reach 256 MB. Past
+the cap the atlas starts over and egui lays the text it held out again.
+
 **Updating egui.** Copy the new `epaint` from `~/.cargo/registry/src/*/`
 over this folder, then apply the change again: the diff against the
 original is small. If a new epaint already caches shaping, remove this folder

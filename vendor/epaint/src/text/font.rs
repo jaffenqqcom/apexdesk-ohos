@@ -300,7 +300,15 @@ impl FontCell {
         } else {
             // ApexDesk patch: one glyph is drawn in this thread (vello_cpu's
             // threads, which the PDF renderer turns on, are not for this).
-            let settings = vello_cpu::RenderSettings { num_threads: 0, ..Default::default() };
+            //
+            // The settings are built once rather than per glyph:
+            // `RenderSettings::default()` asks the platform for its core
+            // count, which costs about a millisecond here, and a new font size
+            // (which every zoom step brings, for a whole page of glyphs) would
+            // pay it once per glyph. Building them once took a zoom step of a
+            // 144-paragraph document from 600 ms to 17 ms.
+            static SETTINGS: std::sync::OnceLock<vello_cpu::RenderSettings> = std::sync::OnceLock::new();
+            let settings = *SETTINGS.get_or_init(|| vello_cpu::RenderSettings { num_threads: 0, ..Default::default() });
             let mut ctx = vello_cpu::RenderContext::new_with(width, height, settings);
             ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
             ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);

@@ -159,6 +159,10 @@ struct ParaLayout {
     /// Share of each line's height that is spacing past a single line: it
     /// may reach into the bottom margin, as in Word.
     lead: f32,
+    /// Whether the glyphs are bitmaps in the atlas, or the paragraph was
+    /// only measured (off screen): painting needs the bitmaps, the layout,
+    /// the caret and the page breaks do not.
+    bitmaps: bool,
 }
 
 /// Whether paragraph `i` ends a cell right after a table in that cell.
@@ -334,6 +338,20 @@ pub struct DocView {
     vertical: std::cell::Cell<bool>,
     /// Laying out a vertical page (pictures lie on their side).
     tategaki: std::cell::Cell<bool>,
+    /// Whether the paragraph being laid out is on screen, and so gets glyph
+    /// bitmaps: off screen text is laid out for its metrics alone, which is
+    /// what makes a zoom step cheap (see `LayoutJob::glyph_bitmaps`).
+    bitmaps: std::cell::Cell<bool>,
+    /// Which paragraphs are on screen, from the layout before the rebuild.
+    on_screen: std::cell::RefCell<Vec<bool>>,
+    /// The pages whose text the layout holds bitmaps for, once checked.
+    bitmaps_pages: std::cell::Cell<Option<(usize, usize)>>,
+    /// The part of the document's height on screen (`viewport.min.y` to
+    /// `max.y`), as the scroll area reported it this frame — the union of
+    /// both panes of a split window.
+    visible: std::cell::Cell<(f32, f32)>,
+    /// The frame `visible` was last reset for.
+    visible_pass: std::cell::Cell<u64>,
     /// Room on the left and right taken by the pictures of an earlier
     /// paragraph that the one laid out sits beside.
     beside: std::cell::Cell<(f32, f32)>,
@@ -498,6 +516,11 @@ impl DocView {
             grid: Default::default(),
             vertical: Default::default(),
             tategaki: Default::default(),
+            bitmaps: std::cell::Cell::new(true),
+            on_screen: Default::default(),
+            bitmaps_pages: Default::default(),
+            visible: Default::default(),
+            visible_pass: Default::default(),
             beside: Default::default(),
             story_frame: Default::default(),
             show_ruler: true,
@@ -913,7 +936,7 @@ impl DocView {
         indent -= hang;
         width += hang;
         // Exact line heights: page breaks mustn't depend on the zoom.
-        let mut job = LayoutJob { round_output_to_gui: false, ..Default::default() };
+        let mut job = LayoutJob { round_output_to_gui: false, glyph_bitmaps: self.bitmaps.get(), ..Default::default() };
         let display = apex_doc::math::is_display(p);
         let mut maths = Vec::new();
         let mut decos: Vec<char_fx::Deco> = Vec::new();
@@ -1095,7 +1118,7 @@ impl DocView {
         let after = after * pt + below;
         let m = if st.line_rule == LineRule::Multiple { self.multiple(&st) } else { 1.0 };
         let lead = if m > 1.0 { 1.0 - 1.0 / m } else { 0.0 };
-        ParaLayout { hash: Self::para_hash(p), galley, indent, width, align_off, space_before: before * pt, space_after: after, images, shapes, tab_fills, maths, overlays, rotate: 0, fx, side: [own.0, own.1, below], natural_after: after, lead }
+        ParaLayout { hash: Self::para_hash(p), galley, indent, width, align_off, space_before: before * pt, space_after: after, images, shapes, tab_fills, maths, overlays, rotate: 0, fx, side: [own.0, own.1, below], natural_after: after, lead, bitmaps: self.bitmaps.get() }
     }
 
     fn update_layout(&mut self, ui: &egui::Ui) {
@@ -1116,9 +1139,21 @@ impl DocView {
             h.finish()
         };
         let key = (self.doc.revision, z.to_bits(), page.content_width().to_bits(), font_key, fonts::generation());
-        if self.layout.key == key && self.layout.paras.len() == self.doc.paragraphs.len() {
+        // The pages on screen get glyph bitmaps; the rest of the document is
+        // laid out for its metrics alone, which a zoom step pays for once
+        // instead of turning every glyph of the document into a bitmap.
+        let pages = self.on_screen_pages();
+        let same = self.layout.key == key && self.layout.paras.len() == self.doc.paragraphs.len();
+        if same && self.bitmaps_pages.get() == Some(pages) {
             return;
         }
+        let on_screen = self.on_screen_paras(pages);
+        if same && !self.misses_bitmaps(&on_screen) {
+            self.bitmaps_pages.set(Some(pages));
+            return;
+        }
+        self.bitmaps_pages.set(None);
+        *self.on_screen.borrow_mut() = on_screen;
         let old = std::mem::take(&mut self.layout);
         self.layout = self.build_layout(ctx, z, key, old);
         if self.fit_edited_footer() {
@@ -1126,6 +1161,53 @@ impl DocView {
             self.layout = self.build_layout(ctx, z, key, old);
         }
         self.arrange_pages();
+        // An edit can push a paragraph that was measured off screen onto a
+        // page on screen: lay out again with those, once or twice, until the
+        // pages shown have their bitmaps.
+        for _ in 0..2 {
+            let on_screen = self.on_screen_paras(self.on_screen_pages());
+            if !self.misses_bitmaps(&on_screen) {
+                break;
+            }
+            *self.on_screen.borrow_mut() = on_screen;
+            let old = std::mem::take(&mut self.layout);
+            self.layout = self.build_layout(ctx, z, key, old);
+            self.arrange_pages();
+        }
+        self.bitmaps.set(true);
+    }
+
+    /// The pages on screen, one either side: their text needs bitmaps.
+    fn on_screen_pages(&self) -> (usize, usize) {
+        let (top, bottom) = self.visible.get();
+        // No scroll area has reported a viewport yet (the first frame).
+        let top = if top.is_finite() { top } else { 0.0 };
+        let bottom = if bottom.is_finite() { bottom } else { self.layout.total_height() };
+        let first = self.layout.page_at_y(top).saturating_sub(1);
+        let last = (self.layout.page_at_y(bottom) + 1).min(self.layout.pages.saturating_sub(1));
+        (first, last)
+    }
+
+    /// Which paragraphs those pages hold, from the layout as it stands (page
+    /// breaks do not depend on the zoom, so the old layout answers for the new
+    /// one).
+    fn on_screen_paras(&self, pages: (usize, usize)) -> Vec<bool> {
+        let mut out = vec![false; self.doc.paragraphs.len()];
+        // A repeated table header row is drawn from the layout of the header
+        // paragraph, which may sit many pages above.
+        for s in self.layout.segs.iter().chain(self.layout.ghosts.iter()) {
+            if s.page >= pages.0 && s.page <= pages.1 {
+                if let Some(on) = out.get_mut(s.para) {
+                    *on = true;
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a paragraph those pages hold was only measured.
+    fn misses_bitmaps(&self, on_screen: &[bool]) -> bool {
+        on_screen.iter().enumerate().any(|(i, on)| *on && self.layout.paras.get(i).is_some_and(|p| !p.bitmaps))
     }
 
     /// Lays out and paginates the document at zoom `z`, reusing the
@@ -1145,6 +1227,9 @@ impl DocView {
         let content = vec2(flow.content_width() * pt, flow.content_height() * pt);
         let mut sects = sections::Sect::all(doc, pt, turn);
         self.grid.set(Default::default());
+        // Headers and footers are not part of the document's paragraphs: they
+        // get their bitmaps whatever page they are drawn on.
+        self.bitmaps.set(true);
         self.fit_headers(ctx, (key.3, key.4), z, &mut sects);
         let sect_of = sections::sect_of(&sects, doc.paragraphs.len());
         // Reuse layouts of unchanged paragraphs (matched by content hash; the
@@ -1156,6 +1241,11 @@ impl DocView {
         }
         // Equal hashes mean equal layouts, so one entry serves repeated
         // paragraphs (like the empty cells of a table).
+        //
+        // The glyph bitmaps a paragraph already has are kept: scrolling a page
+        // away and back, or turning a page, does not put it in the atlas
+        // again.
+        let kept_bitmaps: Vec<bool> = if geometry_changed { Vec::new() } else { old_layout.paras.iter().map(|p| p.bitmaps).collect() };
         let mut old: std::collections::HashMap<u64, ParaLayout> =
             if geometry_changed { Default::default() } else { old_layout.paras.into_iter().map(|p| (p.hash, p)).collect() };
         let doc_paras = &doc.paragraphs;
@@ -1186,6 +1276,8 @@ impl DocView {
             }
         };
         for (i, p) in doc_paras.iter().enumerate() {
+            let on_screen = self.on_screen.borrow().get(i).copied().unwrap_or(true);
+            self.bitmaps.set(on_screen || kept_bitmaps.get(i).copied().unwrap_or(false));
             if let (Some(g), Some(h)) = (&ghost, &hidden)
                 && h[i]
             {
@@ -1243,6 +1335,9 @@ impl DocView {
             let after_table = cell.is_some() && p.text.is_empty() && after_nested_table(doc_paras, i);
             let h = if after_table { h ^ 0xA7E2_7AB1_0000_0001 } else { h };
             let h = if tate { h ^ if upright { 0x7A7E_6A4B_0000_0001 } else { 0x7A7E_6A4B_0000_0002 } } else { h };
+            // A measured paragraph is not the same layout as one with its
+            // glyphs in the atlas, even at the same size.
+            let h = if self.bitmaps.get() { h } else { h ^ 0xB17A_0000_0000_0001 };
             // Paragraphs after a picture with text beside it sit beside it
             // too while they fit, as in Word; the first that doesn't goes
             // below it.
@@ -1343,6 +1438,9 @@ impl DocView {
             paras.push(l);
         }
         end_flow(&mut paras, flow);
+        // Footnotes are laid out after the last paragraph: they need their
+        // bitmaps too, or the ones on the page on screen would be invisible.
+        self.bitmaps.set(true);
         self.tategaki.set(false);
         self.vertical.set(false);
         let no_vals = std::collections::HashMap::new();
@@ -2672,6 +2770,15 @@ impl DocView {
             if focused || self.paste_expected {
                 self.keyboard(ui);
             }
+            // What is on screen decides which text needs glyph bitmaps: both
+            // panes of a split count.
+            let pass = ui.ctx().cumulative_pass_nr();
+            if self.visible_pass.get() != pass {
+                self.visible_pass.set(pass);
+                self.visible.set((f32::INFINITY, f32::NEG_INFINITY));
+            }
+            let (top, bottom) = self.visible.get();
+            self.visible.set((top.min(viewport.min.y), bottom.max(viewport.max.y)));
             // Also after an entry of the context menu (which has the focus).
             self.update_layout(ui);
             if active {

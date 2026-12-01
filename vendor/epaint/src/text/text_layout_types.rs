@@ -109,6 +109,16 @@ pub struct LayoutJob {
     ///
     /// Default: `false`.
     pub rtl: bool,
+
+    /// ApexDesk patch: when `false`, the text is laid out (rows, glyph
+    /// positions and widths) but its glyphs are not turned into bitmaps in
+    /// the font atlas. The metrics are identical, so the galley still gives
+    /// the page breaks, the caret and hit testing; only drawing needs the
+    /// bitmaps. A document lays out its whole length to paginate it, and this
+    /// way a zoom step only pays for the glyphs on screen.
+    ///
+    /// Default: `true`.
+    pub glyph_bitmaps: bool,
 }
 
 impl Default for LayoutJob {
@@ -126,6 +136,7 @@ impl Default for LayoutJob {
             keep_trailing_whitespace: false,
             vertical: false,
             rtl: false,
+            glyph_bitmaps: true,
         }
     }
 }
@@ -336,6 +347,7 @@ impl core::hash::Hash for LayoutJob {
             keep_trailing_whitespace,
             vertical,
             rtl,
+            glyph_bitmaps,
         } = self;
 
         text.hash(state);
@@ -349,6 +361,7 @@ impl core::hash::Hash for LayoutJob {
         justify.hash(state);
         round_output_to_gui.hash(state);
         keep_trailing_whitespace.hash(state);
+        glyph_bitmaps.hash(state);
     }
 }
 

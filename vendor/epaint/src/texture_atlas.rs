@@ -173,8 +173,16 @@ impl TextureAtlas {
     }
 
     fn max_height(&self) -> usize {
-        // the initial width is set to the max size
-        self.image.height().max(self.image.width())
+        // The initial width is set to the max size.
+        //
+        // ApexDesk patch: capped at about 64 MB for the 8k-wide atlas. Every
+        // zoom step brings a font size of its own, and the atlas keeps the
+        // glyphs of all of them; left to the GPU's limit it would grow to a
+        // quarter of a gigabyte. Past the cap the atlas starts over and egui
+        // lays out the text it held again — one frame of work instead of a
+        // texture that big.
+        const ATLAS_MAX_HEIGHT: usize = 4096;
+        self.image.height().max(self.image.width()).min(ATLAS_MAX_HEIGHT)
     }
 
     /// When this get high, it might be time to clear and start over!

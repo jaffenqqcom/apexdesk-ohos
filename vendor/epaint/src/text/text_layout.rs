@@ -203,6 +203,9 @@ struct ShapingContext {
     font_metrics: StyledMetrics,
     is_first_glyph_in_section: bool,
     prev_cluster: Option<u32>,
+    /// ApexDesk patch: turn the glyphs into bitmaps (see
+    /// [`LayoutJob::glyph_bitmaps`]); false when only the metrics are needed.
+    bitmaps: bool,
 }
 
 impl ShapingContext {
@@ -344,15 +347,19 @@ fn layout_shaped_run(
                 glyph_info.advance_width_unscaled.0 * fallback_metrics.px_scale_factor;
             let (glyph_alloc, physical_x) =
                 if let Some(ff) = font.fonts_by_id.get_mut(&fallback_key) {
-                    ff.allocate_glyph(
-                        font.atlas,
-                        &fallback_metrics,
-                        &ShapedGlyph {
-                            glyph_id: glyph_info.id.unwrap_or(skrifa::GlyphId::NOTDEF),
-                            h_pos: paragraph.cursor_x_px,
-                            is_cjk: is_cjk(chr),
-                        },
-                    )
+                    if ctx.bitmaps {
+                        ff.allocate_glyph(
+                            font.atlas,
+                            &fallback_metrics,
+                            &ShapedGlyph {
+                                glyph_id: glyph_info.id.unwrap_or(skrifa::GlyphId::NOTDEF),
+                                h_pos: paragraph.cursor_x_px,
+                                is_cjk: is_cjk(chr),
+                            },
+                        )
+                    } else {
+                        (Default::default(), paragraph.cursor_x_px.round() as i32)
+                    }
                 } else {
                     Default::default()
                 };
@@ -369,15 +376,19 @@ fn layout_shaped_run(
         } else {
             let (mut glyph_alloc, physical_x) =
                 if let Some(ff) = font.fonts_by_id.get_mut(&run.font_key) {
-                    ff.allocate_glyph(
-                        font.atlas,
-                        face_metrics,
-                        &ShapedGlyph {
-                            glyph_id,
-                            h_pos: paragraph.cursor_x_px + x_offset_px,
-                            is_cjk: is_cjk(chr),
-                        },
-                    )
+                    if ctx.bitmaps {
+                        ff.allocate_glyph(
+                            font.atlas,
+                            face_metrics,
+                            &ShapedGlyph {
+                                glyph_id,
+                                h_pos: paragraph.cursor_x_px + x_offset_px,
+                                is_cjk: is_cjk(chr),
+                            },
+                        )
+                    } else {
+                        (Default::default(), (paragraph.cursor_x_px + x_offset_px).round() as i32)
+                    }
                 } else {
                     Default::default()
                 };
@@ -493,6 +504,7 @@ fn layout_section(
         font_metrics,
         is_first_glyph_in_section: paragraph.glyphs.is_empty(),
         prev_cluster: None,
+        bitmaps: job.glyph_bitmaps,
     };
     let mut runs = Vec::new();
 

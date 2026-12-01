@@ -1224,6 +1224,7 @@ impl GalleyCache {
                 keep_trailing_whitespace: job.keep_trailing_whitespace,
                 vertical: job.vertical,
                 rtl: job.rtl,
+                glyph_bitmaps: job.glyph_bitmaps,
             };
 
             // ApexDesk patch: the paragraph's first section in the job.
