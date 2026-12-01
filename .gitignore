@@ -15,3 +15,5 @@ __pycache__/# HarmonyOS port: build outputs, the staged ArkTS packages, signing 
 /target/ohos-arkts
 /target/backup-libs
 /CRASH-*
+CODEBUDDY.md
+.tmp-pylib/*
