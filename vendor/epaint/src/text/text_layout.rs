@@ -358,7 +358,7 @@ fn layout_shaped_run(
                             },
                         )
                     } else {
-                        (Default::default(), paragraph.cursor_x_px.round() as i32)
+                        (Default::default(), ff.physical_x(paragraph.cursor_x_px, is_cjk(chr)))
                     }
                 } else {
                     Default::default()
@@ -387,7 +387,7 @@ fn layout_shaped_run(
                             },
                         )
                     } else {
-                        (Default::default(), (paragraph.cursor_x_px + x_offset_px).round() as i32)
+                        (Default::default(), ff.physical_x(paragraph.cursor_x_px + x_offset_px, is_cjk(chr)))
                     }
                 } else {
                     Default::default()

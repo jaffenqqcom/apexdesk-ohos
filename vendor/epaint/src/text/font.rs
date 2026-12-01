@@ -646,6 +646,17 @@ impl FontFace {
         &self.shaper_data
     }
 
+    /// The physical x a glyph is positioned at, with or without a bitmap in
+    /// the atlas. Kept in one place so a paragraph measured off screen (no
+    /// bitmaps) gets the very same glyph positions as one drawn on screen.
+    pub(crate) fn physical_x(&self, h_pos: f32, is_cjk: bool) -> i32 {
+        if self.subpixel_binning && !is_cjk {
+            SubpixelBin::new(h_pos).0
+        } else {
+            h_pos.round() as i32
+        }
+    }
+
     pub fn allocate_glyph(
         &mut self,
         atlas: &mut TextureAtlas,
@@ -663,12 +674,13 @@ impl FontFace {
             return (GlyphAllocation::default(), h_pos.round() as i32);
         }
 
-        let (h_pos_round, bin) = if self.subpixel_binning && !is_cjk {
-            SubpixelBin::new(h_pos)
+        let physical_x = self.physical_x(h_pos, is_cjk);
+        let bin = if self.subpixel_binning && !is_cjk {
+            SubpixelBin::new(h_pos).1
         } else {
             // CJK scripts contain a lot of characters and could hog the glyph atlas
             // if we stored 4 subpixel offsets per glyph.
-            (h_pos.round() as i32, SubpixelBin::Zero)
+            SubpixelBin::Zero
         };
 
         let cache_key = GlyphCacheKey::new(glyph_id, metrics, bin);
@@ -688,7 +700,7 @@ impl FontFace {
                 .unwrap_or_default()
         });
 
-        (alloc, h_pos_round)
+        (alloc, physical_x)
     }
 }
 
